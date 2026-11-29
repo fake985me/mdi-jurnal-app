@@ -1,13 +1,13 @@
 <template>
-  <section class="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+  <section class="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 pb-12">
     <!-- Tombol Back -->
     <div
-      class="flex flex-col sm:flex-row items-center justify-between border-b border-black pb-4 pt-4 bg-linear-to-r from-slate-200 to-slate-400 fixed left-0 w-full z-10 px-4">
+      class="sticky top-14 md:top-16 z-20 -mx-4 sm:-mx-6 lg:-mx-8 px-4 sm:px-6 lg:px-8 py-3 flex flex-wrap items-center justify-between gap-3 border-b border-slate-300 bg-linear-to-r from-slate-200 to-slate-300">
       <button @click="goBack"
-        class="text-base sm:text-lg text-sky-800 tracking-tight hover:underline self-start sm:self-auto">
+        class="text-sm sm:text-base font-medium text-sky-800 tracking-tight hover:underline">
         {{ $t('ui.back') }}
       </button>
-      <h2 class="text-3xl lg:mr-[860px] sm:mr-0 font-bold tracking-tight text-gray-900 sm:justify-between">
+      <h2 class="text-lg sm:text-2xl font-bold tracking-tight text-gray-900">
         {{ $t('ui.productDetail') }}
       </h2>
     </div>

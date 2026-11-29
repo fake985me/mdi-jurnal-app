@@ -85,21 +85,23 @@ class WarrantyController extends Controller
             'items.*.serial_number' => 'nullable|string|max:255',
         ]);
 
-        $warranties = [];
-        foreach ($validated['items'] as $item) {
-            $warranties[] = Warranty::create([
-                // Gunakan microtime + product_id + uniqid untuk memastikan uniqueness
-                'warranty_code' => 'WRN-' . now()->format('YmdHis') . '-' . $item['product_id'] . '-' . substr(uniqid(), -5),
-                'sale_id' => $validated['sale_id'],
-                'product_id' => $item['product_id'],
-                'serial_number' => $item['serial_number'] ?? null,
-                'start_date' => $validated['start_date'],
-                'end_date' => $validated['end_date'],
-                'status' => $validated['status'],
-                'notes' => $validated['notes'] ?? null,
-                'user_id' => auth()->id(),
-            ]);
-        }
+        $warranties = \Illuminate\Support\Facades\DB::transaction(function () use ($validated) {
+            $created = [];
+            foreach ($validated['items'] as $item) {
+                $created[] = Warranty::create([
+                    'warranty_code' => Warranty::generateUniqueCode($item['product_id']),
+                    'sale_id' => $validated['sale_id'],
+                    'product_id' => $item['product_id'],
+                    'serial_number' => $item['serial_number'] ?? null,
+                    'start_date' => $validated['start_date'],
+                    'end_date' => $validated['end_date'],
+                    'status' => $validated['status'],
+                    'notes' => $validated['notes'] ?? null,
+                    'user_id' => auth()->id(),
+                ]);
+            }
+            return $created;
+        });
 
         return response()->json([
             'message' => count($warranties) . ' warranties created successfully',
@@ -109,7 +111,12 @@ class WarrantyController extends Controller
 
     public function show($id)
     {
-        $warranty = Warranty::with(['sale', 'product'])->findOrFail($id);
+        $warranty = Warranty::with(['sale.invoice', 'sale.delivery', 'product'])->findOrFail($id);
+        $warranty->setAttribute('coverage_end_date', $warranty->coverageEndDate(
+            $warranty->sale?->invoice?->invoice_date ?? $warranty->sale?->sale_date
+        )?->toDateString());
+        $warranty->setAttribute('tracking_number', $warranty->sale?->delivery?->tracking_number
+            ?: \App\Models\DeliveryFulfillment::where('request_key', 'sale-'.$warranty->sale_id)->value('tracking_number'));
         return response()->json($warranty);
     }
 

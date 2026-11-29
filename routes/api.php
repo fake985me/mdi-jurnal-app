@@ -11,20 +11,23 @@ use App\Http\Controllers\Api\AuthController;
 */
 
 // Public routes — strict rate limiting on auth endpoints to prevent brute-force
-Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:5,1');
-Route::post('/verify-2fa', [AuthController::class, 'verify2fa'])->middleware('throttle:10,1');
-Route::post('/resend-2fa', [AuthController::class, 'resend2fa'])->middleware('throttle:3,1');
+Route::post('/login', [AuthController::class, 'login'])->middleware([\App\Http\Middleware\RequireBrowserSession::class, 'throttle:5,1']);
+Route::post('/verify-2fa', [AuthController::class, 'verify2fa'])->middleware([\App\Http\Middleware\RequireBrowserSession::class, 'throttle:10,1']);
+Route::post('/resend-2fa', [AuthController::class, 'resend2fa'])->middleware([\App\Http\Middleware\RequireBrowserSession::class, 'throttle:3,1']);
 
 // Guest routes for public product and CMS content
 Route::prefix('guest')->group(function () {
-    Route::get('/products', [\App\Http\Controllers\Api\GuestController::class, 'products']);
-    Route::get('/products/{id}', [\App\Http\Controllers\Api\GuestController::class, 'show']);
+    // Endpoint katalog lama dinonaktifkan untuk mencegah
+    // akses publik ke informasi inventaris internal.
+    // Route::get('/products', [\App\Http\Controllers\Api\GuestController::class, 'products']);
+    // Route::get('/products/{id}', [\App\Http\Controllers\Api\GuestController::class, 'show']);
     Route::get('/categories', [\App\Http\Controllers\Api\GuestController::class, 'categories']);
 
     // CMS Content - Public Access
     Route::get('/solutions', [\App\Http\Controllers\Api\SolutionController::class, 'publicIndex']);
     Route::get('/projects', [\App\Http\Controllers\Api\ProjectController::class, 'publicIndex']);
-    Route::get('/site-settings', [\App\Http\Controllers\Api\SiteSettingController::class, 'index']);
+    // Route guest site-settings dinonaktifkan untuk mencegah paparan konfigurasi.
+    // Route::get('/site-settings', [\App\Http\Controllers\Api\SiteSettingController::class, 'index']);
     Route::get('/contact-info', [\App\Http\Controllers\Api\ContactInfoController::class, 'index']);
     Route::get('/carousel-slides', [\App\Http\Controllers\Api\CarouselController::class, 'index']);
 
@@ -39,7 +42,7 @@ Route::prefix('guest')->group(function () {
 
 // Protected routes
 Route::middleware(['auth:sanctum', \App\Http\Middleware\AuthorizeInternalApi::class])->group(function () {
-    Route::post('/logout', [AuthController::class, 'logout']);
+    Route::post('/logout', [AuthController::class, 'logout'])->middleware(\App\Http\Middleware\RequireBrowserSession::class);
     Route::get('/user', [AuthController::class, 'user']);
 
     // Dashboard
@@ -94,6 +97,7 @@ Route::middleware(['auth:sanctum', \App\Http\Middleware\AuthorizeInternalApi::cl
 
     // Sales
     Route::get('/sales/{id}/export', [App\Http\Controllers\Api\SaleController::class, 'exportInvoice']);
+    Route::post('/sales/non-product-invoices', [App\Http\Controllers\Api\NonProductInvoiceController::class, 'store']);
     Route::get('/sales/{id}/pdf', [App\Http\Controllers\Api\SaleController::class, 'downloadPdf']);
     Route::apiResource('sales', App\Http\Controllers\Api\SaleController::class);
     Route::get('/sales-statistics', [App\Http\Controllers\Api\SaleController::class, 'statistics']);
@@ -125,11 +129,16 @@ Route::middleware(['auth:sanctum', \App\Http\Middleware\AuthorizeInternalApi::cl
     // Lendings
     Route::apiResource('lendings', App\Http\Controllers\Api\LendingController::class)->except(['update']);
     Route::post('/lendings/{lending}/return', [App\Http\Controllers\Api\LendingController::class, 'processReturn']);
+    Route::post('/lendings/{id}/serials', [App\Http\Controllers\Api\LendingController::class, 'saveSerialNumbers']);
+    Route::get('/lendings/{id}/serial-template', [App\Http\Controllers\Api\LendingController::class, 'serialTemplate']);
+    Route::post('/lendings/{id}/import-serials', [App\Http\Controllers\Api\LendingController::class, 'importSerialNumbers']);
 
     // RMAs (Return Merchandise Authorization)
     Route::get('/rmas/sales-with-warranty', [App\Http\Controllers\Api\RMAController::class, 'getSalesWithWarranty']);
     Route::post('/rmas/check-eligibility', [App\Http\Controllers\Api\RMAController::class, 'checkEligibility']);
     Route::post('/rmas/batch', [App\Http\Controllers\Api\RMAController::class, 'batchStore']);
+    Route::get('/rmas/batch-inspection', [App\Http\Controllers\Api\WarrantyClaimController::class, 'inspectionBatch']);
+    Route::post('/rmas/batch-inspection', [App\Http\Controllers\Api\WarrantyClaimController::class, 'inspectBatch']);
     Route::apiResource('rmas', App\Http\Controllers\Api\RMAController::class);
     Route::post('/warranties/{id}/claim', [App\Http\Controllers\Api\WarrantyClaimController::class, 'store']);
     Route::post('/rmas/{id}/inspect', [App\Http\Controllers\Api\WarrantyClaimController::class, 'inspect']);
@@ -139,18 +148,38 @@ Route::middleware(['auth:sanctum', \App\Http\Middleware\AuthorizeInternalApi::cl
     Route::get('/rmas/{rma}/evidence', [App\Http\Controllers\Api\RMAController::class, 'getEvidence']);
     
     // RMA Shipments
+    Route::post('/rma-shipment-groups', [App\Http\Controllers\Api\RMAShipmentGroupController::class, 'store']);
+    Route::get('/rma-shipment-groups/{id}', [App\Http\Controllers\Api\RMAShipmentGroupController::class, 'show']);
+    Route::post('/rma-shipment-groups/{id}/serials', [App\Http\Controllers\Api\RMAShipmentGroupController::class, 'saveSerials']);
+    Route::get('/rma-shipment-groups/{id}/serial-template', [App\Http\Controllers\Api\RMAShipmentGroupController::class, 'template']);
+    Route::post('/rma-shipment-groups/{id}/import-serials', [App\Http\Controllers\Api\RMAShipmentGroupController::class, 'import']);
     Route::apiResource('rma-shipments', App\Http\Controllers\Api\RMAShipmentController::class)->except(['update', 'destroy']);
     Route::post('/rma-shipments/{id}/ship', [App\Http\Controllers\Api\RMAShipmentController::class, 'ship']);
     Route::post('/rma-shipments/{id}/mark-delivered', [App\Http\Controllers\Api\RMAShipmentController::class, 'markDelivered']);
     Route::get('/rma-shipments/{id}/serial-template', [App\Http\Controllers\Api\RMAShipmentController::class, 'downloadSerialTemplate']);
     Route::post('/rma-shipments/{id}/import-serials', [App\Http\Controllers\Api\RMAShipmentController::class, 'importSerialNumbers']);
+    Route::post('/rma-shipments/{id}/serials', [App\Http\Controllers\Api\RMAShipmentController::class, 'saveSerialNumbers']);
 
     // Project Investments
     Route::get('/project-investments/{id}/export', [App\Http\Controllers\Api\ProjectInvestmentController::class, 'export']);
+    Route::post('/project-investments/{id}/shipment-requests', [App\Http\Controllers\Api\ProjectShipmentRequestController::class, 'store']);
     Route::post('/project-investments/{id}/approve', [App\Http\Controllers\Api\ProjectInvestmentController::class, 'approve']);
+    Route::put('/project-investments/{id}/tax', [App\Http\Controllers\Api\ProjectInvestmentController::class, 'updateTax']);
     Route::post('/project-investments/{id}/start', [App\Http\Controllers\Api\ProjectInvestmentController::class, 'start']);
     Route::post('/project-investments/{id}/complete', [App\Http\Controllers\Api\ProjectInvestmentController::class, 'complete']);
     Route::post('/project-investments/{id}/cancel', [App\Http\Controllers\Api\ProjectInvestmentController::class, 'cancel']);
+    Route::get('/project-investments/{id}/installation', [App\Http\Controllers\Api\InstallationController::class, 'show']);
+    Route::post('/project-investments/{id}/installation/lines', [App\Http\Controllers\Api\InstallationController::class, 'saveLine']);
+    Route::post('/project-investments/{id}/installation/import-budget', [App\Http\Controllers\Api\InstallationController::class, 'importBudget']);
+    Route::put('/project-investments/{id}/installation/lines/{lineId}', [App\Http\Controllers\Api\InstallationController::class, 'saveLine']);
+    Route::put('/project-investments/{id}/installation/lines/{lineId}/progress-source', [App\Http\Controllers\Api\InstallationController::class, 'progressSource']);
+    Route::delete('/project-investments/{id}/installation/lines/{lineId}', [App\Http\Controllers\Api\InstallationController::class, 'deleteLine']);
+    Route::put('/project-investments/{id}/installation/weights', [App\Http\Controllers\Api\InstallationController::class, 'settings']);
+    Route::post('/project-investments/{id}/installation/entries', [App\Http\Controllers\Api\InstallationController::class, 'storeEntry']);
+    Route::post('/project-investments/{id}/installation/import-entries', [App\Http\Controllers\Api\InstallationController::class, 'importEntries']);
+    Route::post('/project-investments/{id}/installation/entries/{entryId}/attachments', [App\Http\Controllers\Api\InstallationController::class, 'uploadEntryAttachments']);
+    Route::get('/project-investments/{id}/installation/entries/{entryId}/attachments/{attachment}', [App\Http\Controllers\Api\InstallationController::class, 'downloadEntryAttachment']);
+    Route::post('/project-investments/{id}/installation/entries/{entryId}/void', [App\Http\Controllers\Api\InstallationController::class, 'voidEntry']);
     Route::apiResource('project-investments', App\Http\Controllers\Api\ProjectInvestmentController::class);
     Route::get('/project-investments/{id}/items-detail', [App\Http\Controllers\Api\ProjectItemController::class, 'show']);
     Route::post('/project-investments/{id}/items', [App\Http\Controllers\Api\ProjectItemController::class, 'store']);
@@ -252,7 +281,12 @@ Route::middleware(['auth:sanctum', \App\Http\Middleware\AuthorizeInternalApi::cl
     // Deliveries
     Route::post('/deliveries/{id}/import-serials', [App\Http\Controllers\Api\DeliveryController::class, 'importSerialNumbers']);
     Route::get('/deliveries/{id}/serial-template', [App\Http\Controllers\Api\DeliveryController::class, 'downloadSerialTemplate']);
+    Route::post('/delivery-groups', [App\Http\Controllers\Api\DeliveryGroupController::class, 'store']);
+    Route::get('/delivery-groups/{id}', [App\Http\Controllers\Api\DeliveryGroupController::class, 'show']);
+    Route::put('/delivery-groups/{id}', [App\Http\Controllers\Api\DeliveryGroupController::class, 'update']);
+    Route::post('/delivery-groups/{id}/dissolve', [App\Http\Controllers\Api\DeliveryGroupController::class, 'dissolve']);
     Route::get('/delivery-requests', [App\Http\Controllers\Api\DeliveryRequestController::class, 'index']);
+    Route::get('/delivery-requests/{key}', [App\Http\Controllers\Api\DeliveryRequestController::class, 'show']);
     Route::get('/delivery-requests/{key}/print-data', [App\Http\Controllers\Api\DeliveryNoteController::class, 'show']);
     Route::get('/delivery-requests/{key}/attachments/{attachment}', [App\Http\Controllers\Api\DeliveryRequestController::class, 'downloadAttachment']);
     Route::put('/delivery-requests/{key}', [App\Http\Controllers\Api\DeliveryRequestController::class, 'update']);

@@ -5,6 +5,7 @@ import i18n from '../i18n';
 import DeliveryNote from '../components/print/DeliveryNote.vue';
 import { uiText } from './uiText';
 import { printVueDocument } from './printDocument';
+import { deliveryNotePrintStyles } from './deliveryNotePrintStyles';
 
 export async function printDeliveryNote(key) {
   const printWindow = window.open('', '_blank');
@@ -34,6 +35,9 @@ export async function printDeliveryNote(key) {
       printWindow,
       title: `${uiText('deliveryNote.title')} ${response.data.number}`,
       buttonLabel: uiText('deliveryNote.print'),
+      printStyles: deliveryNotePrintStyles,
+      repeatingHeader: '.letterhead',
+      repeatingFooter: '.company-footer',
     });
   } catch (error) {
     if (!printWindow.closed) printWindow.close();

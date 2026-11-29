@@ -9,6 +9,15 @@ class AuthorizeInternalApi
 {
     public function handle(Request $request, Closure $next)
     {
+        
+        $user = $request->user();
+            abort_unless($user, 401);
+            
+        $allowedEmails = array_map('strtolower',
+            config('access.allowed_emails', []));
+            abort_unless(in_array(strtolower($user->email), $allowedEmails, true),403,
+                    'Akun ini tidak diizinkan mengakses dashboard.');
+
         if (in_array($request->path(), ['api/user', 'api/logout'], true)) {
             return $next($request);
         }

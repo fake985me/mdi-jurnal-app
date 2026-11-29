@@ -1,6 +1,6 @@
 <template>
   <div class="space-y-6">
-    <div class="flex justify-between items-center">
+    <div class="flex flex-wrap justify-between items-center gap-3">
       <h2 class="text-2xl font-bold text-gray-900">{{ $t('pageTitles.CmsProjects') }}</h2>
       <button
         @click="openAddModal"
@@ -88,7 +88,7 @@
             <textarea v-model="form.description" required rows="3" class="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-indigo-500"></textarea>
           </div>
 
-          <div class="grid grid-cols-2 gap-4">
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label class="block text-sm font-medium text-gray-700 mb-1">{{ $t('dashboard.category') }}</label>
               <select v-model="form.category" class="w-full px-3 py-2 border rounded-lg focus:ring-2 focus:ring-indigo-500">

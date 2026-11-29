@@ -11,6 +11,7 @@ class StockTransfer extends Model
 
     protected $fillable = [
         'transfer_code',
+        'client_request_reference',
         'from_warehouse_id',
         'to_warehouse_id',
         'product_id',

@@ -93,7 +93,7 @@
 
     <!-- CUSTOM PAGES -->
     <div>
-      <div class="flex justify-between items-center mb-3">
+      <div class="flex flex-wrap justify-between items-center gap-3 mb-3">
         <div>
           <h2 class="text-sm font-semibold text-gray-500 uppercase tracking-wider">{{ $t('ui.halamanCustom') }}</h2>
           <p class="text-xs text-gray-400 mt-0.5">{{ $t('ui.newPagesCanAppearInThePublicNavigationMenu') }}</p>

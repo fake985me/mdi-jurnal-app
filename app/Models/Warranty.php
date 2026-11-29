@@ -85,4 +85,13 @@ class Warranty extends Model
 
         return Carbon::parse($startDate)->addMonthsNoOverflow((int) $months);
     }
+
+    public static function generateUniqueCode(int|string $productId): string
+    {
+        do {
+            $code = 'WRN-' . now()->format('Ymd') . '-' . $productId . '-' . strtoupper(bin2hex(random_bytes(4)));
+        } while (self::withTrashed()->where('warranty_code', $code)->exists());
+
+        return $code;
+    }
 }

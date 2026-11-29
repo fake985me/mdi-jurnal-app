@@ -1,7 +1,7 @@
 <template>
   <div class="pages-container">
     <!-- Header -->
-    <div class="flex justify-between items-center mb-6">
+    <div class="flex flex-wrap justify-between items-center gap-3 mb-6">
       <div>
         <h1 class="text-2xl font-bold text-gray-900">{{ $t('nav.pages') }}</h1>
         <p class="text-gray-600 mt-1">{{ $t('ui.manageYourDynamicPages') }}</p>

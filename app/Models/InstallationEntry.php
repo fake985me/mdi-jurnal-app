@@ -1,0 +1,38 @@
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Model;
+
+class InstallationEntry extends Model
+{
+    protected $fillable = [
+        'project_investment_id', 'installation_budget_line_id', 'kind', 'category',
+        'entry_date', 'quantity', 'amount', 'reference', 'attachments', 'notes',
+        'user_id', 'voided_at', 'void_reason', 'voided_by',
+    ];
+
+    protected $hidden = ['attachments'];
+
+    protected $appends = ['files'];
+
+    protected $casts = [
+        'entry_date' => 'date:Y-m-d',
+        'quantity' => 'decimal:3',
+        'amount' => 'decimal:2',
+        'attachments' => 'array',
+        'voided_at' => 'datetime',
+    ];
+
+    public function user() { return $this->belongsTo(User::class); }
+    public function voider() { return $this->belongsTo(User::class, 'voided_by'); }
+    public function line() { return $this->belongsTo(InstallationBudgetLine::class, 'installation_budget_line_id'); }
+
+    public function getFilesAttribute(): array
+    {
+        return collect($this->attachments ?? [])
+            ->map(fn ($file) => collect($file)->except('path')->all())
+            ->values()
+            ->all();
+    }
+}

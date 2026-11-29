@@ -71,7 +71,7 @@ const repeatedCustomers = computed(() => {
 })
 </script>
 
-<style>
+<style scoped>
 section {
   display: flex;
   flex-flow: column;
@@ -95,6 +95,9 @@ section {
 }
 
 section.slide-option {
+  width: 100%;
+  max-width: 100%;
+  overflow: hidden;
   margin: 0 0 10px 0;
 
   .no-marg {
@@ -106,9 +109,13 @@ div.highway-slider {
   display: flex;
   justify-content: center;
   width: 100%;
+  max-width: 100%;
+  overflow: hidden;
   height: 150px;
 
   div.highway-barrier {
+    width: 100%;
+    max-width: 100%;
     overflow: hidden;
     position: relative;
   }

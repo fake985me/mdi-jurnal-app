@@ -1,13 +1,13 @@
 <template>
-  <div class="space-y-6">
+  <div class="space-y-5">
     <!-- Header -->
-    <div class="flex justify-between items-center">
+    <div class="flex flex-wrap justify-between items-center gap-3">
       <div>
-        <h2 class="text-2xl font-bold bg-gradient-to-r from-red-600 to-orange-600 bg-clip-text text-transparent">{{ $t('pageTitles.RMAs') }}</h2>
+        <h2 v-if="!embedded" class="text-2xl font-bold bg-linear-to-r from-red-600 to-orange-600 bg-clip-text text-transparent">{{ $t('pageTitles.RMAs') }}</h2>
         <p class="text-sm text-gray-600 mt-1">{{ $t('ui.manageProductReturnsAndWarrantyClaims') }}</p>
       </div>
       <button @click="showModal = true; resetForm()"
-        class="px-6 py-3 bg-gradient-to-r from-red-600 to-red-700 text-white rounded-lg hover:from-red-700 hover:to-red-800 transition-all duration-200 shadow-md hover:shadow-lg font-medium">
+        class="px-6 py-3 bg-linear-to-r from-red-600 to-red-700 text-white rounded-lg hover:from-red-700 hover:to-red-800 transition-all duration-200 shadow-md hover:shadow-lg font-medium">
         {{ $t('ui.newRma') }}
       </button>
     </div>
@@ -15,9 +15,9 @@
     <!-- Filters -->
     <div class="card p-4">
       <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
-        <input v-model="filters.search" @input="loadRMAs" type="text" :placeholder="$t('ui.searchByCodeCustomerOrSn')"
+        <input v-model="filters.search" @input="loadRMAs()" type="text" :placeholder="$t('rmaClaims.search')"
           class="input" />
-        <select v-model="filters.status" @change="loadRMAs" class="input">
+        <select v-model="filters.status" @change="loadRMAs()" class="input">
           <option value="">{{ $t('sales.allStatus') }}</option>
           <option value="pending">{{ $t('labels.pending') }}</option>
           <option value="approved">{{ $t('labels.approved') }}</option>
@@ -26,7 +26,7 @@
           <option value="processed">{{ $t('labels.processed') }}</option>
           <option value="completed">{{ $t('labels.completed') }}</option>
         </select>
-        <select v-model="filters.reason" @change="loadRMAs" class="input">
+        <select v-model="filters.reason" @change="loadRMAs()" class="input">
           <option value="">{{ $t('ui.allReasons') }}</option>
           <option value="warranty_claim">{{ $t('labels.warranty_claim') }}</option>
           <option value="damaged_shipment">{{ $t('labels.damaged_shipment') }}</option>
@@ -37,6 +37,12 @@
     </div>
 
     <!-- RMAs Table -->
+    <div v-if="canInspect" class="card flex flex-wrap items-center gap-3 p-4">
+      <p class="text-sm text-gray-600">{{ $t('bulkInspection.selection', { count: selectedInspectionIds.length }) }}</p>
+      <button type="button" :disabled="!selectedInspectionIds.length || loading" @click="openBulkInspection" class="btn-primary disabled:opacity-50">{{ $t('bulkInspection.title') }}</button>
+      <button v-if="selectedInspectionIds.length" type="button" @click="selectedInspectionIds = []" class="btn-secondary">{{ $t('bulkInspection.clear') }}</button>
+      <p class="w-full text-xs text-gray-500">{{ $t('bulkInspection.selectionHelp') }}</p>
+    </div>
     <div class="table-wrapper">
       <div class="card-header">
         <h3 class="text-lg font-semibold text-gray-900">{{ $t('ui.rmaRecords') }}</h3>
@@ -46,15 +52,17 @@
         <p class="text-gray-600">{{ $t('common.loading') }}</p>
       </div>
 
-      <table v-else class="min-w-full">
+      <div v-else class="overflow-x-auto">
+      <table class="min-w-full">
         <thead class="table-header">
           <tr>
+            <th v-if="canInspect" class="px-3 py-3"><input type="checkbox" :checked="allInspectionSelected" :indeterminate="someInspectionSelected && !allInspectionSelected" :disabled="!eligibleInspectionIds.length" @change="toggleInspectionPage" :aria-label="$t('bulkInspection.selectPage')" /></th>
             <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">{{ $t('ui.rmaCode') }}</th>
             <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">{{ $t('sales.product') }}</th>
-            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">SN</th>
             <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">{{ $t('sales.customer') }}</th>
-            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">{{ $t('sales.quantity') }}</th>
-            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">{{ $t('ui.reason') }}</th>
+            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">{{ $t('rmaClaims.warrantyDetails') }}</th>
+            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">{{ $t('claimForm.reason') }}</th>
+            <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">{{ $t('claimForm.notes') }}</th>
             <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">{{ $t('ui.condition') }}</th>
             <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">{{ $t('ui.evidence') }}</th>
             <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">{{ $t('projectInvestment.materials.status') }}</th>
@@ -63,16 +71,39 @@
         </thead>
         <tbody class="bg-white divide-y divide-gray-200">
           <tr v-for="rma in rmas.data" :key="rma.id" class="hover:bg-gray-50">
-            <td class="px-6 py-4 text-sm font-medium text-gray-900">{{ rma.rma_code }}</td>
-            <td class="px-6 py-4 text-sm text-gray-900">{{ rma.product?.title }}</td>
-            <td class="px-6 py-4 text-sm text-gray-600 font-mono">{{ rma.serial_number || '-' }}</td>
+            <td v-if="canInspect" class="px-3 py-4"><input type="checkbox" :value="rma.id" v-model="selectedInspectionIds" :disabled="!isInspectable(rma) || (selectedInspectionIds.length >= 50 && !selectedInspectionIds.includes(rma.id))" :aria-label="$t('bulkInspection.selectRma', { code: rma.rma_code })" /></td>
+            <td class="px-6 py-4 text-sm font-medium text-gray-900 whitespace-nowrap">
+              {{ rma.rma_code }}
+              <div class="mt-1 text-xs font-normal text-gray-500">{{ formatDate(rma.issue_date) }}</div>
+            </td>
+            <td class="px-6 py-4 text-sm text-gray-900 min-w-48">
+              <div class="font-medium">{{ rma.product?.title || '-' }}</div>
+              <div class="mt-1 text-xs text-gray-500">{{ $t('claimForm.serial') }}: <span class="font-mono">{{ rma.claim_summary?.serial_number || '-' }}</span></div>
+              <div v-if="rma.returned_serial_number && rma.returned_serial_number !== rma.serial_number" class="mt-1 text-xs text-indigo-600">{{ $t('ui.replacementSerialNumber') }}: <span class="font-mono">{{ rma.serial_number }}</span></div>
+              <div class="mt-1 text-xs text-gray-500">{{ $t('sales.quantity') }}: {{ rma.quantity }}</div>
+            </td>
             <td class="px-6 py-4">
               <div class="text-sm font-medium text-gray-900">{{ rma.customer_name }}</div>
               <div class="text-xs text-gray-500">{{ rma.customer_contact }}</div>
+              <div class="mt-2 text-xs text-gray-500 whitespace-nowrap">{{ $t('claimForm.invoice') }}: {{ rma.claim_summary?.invoice_number || '-' }}</div>
             </td>
-            <td class="px-6 py-4 text-sm text-gray-900">{{ rma.quantity }}</td>
+            <td class="px-6 py-4 text-xs text-gray-600 min-w-48">
+              <div class="font-medium">{{ $t('claimForm.tracking') }}</div>
+              <div class="mt-1 break-all">{{ rma.claim_summary?.tracking_number || '-' }}</div>
+              <div class="mt-3 font-medium">{{ $t('claimForm.expiry') }}</div>
+              <div class="mt-1">{{ formatDate(rma.claim_summary?.coverage_end_date) }}</div>
+            </td>
             <td class="px-6 py-4 text-sm text-gray-600">
-              <span class="capitalize">{{ $label(rma.reason) }}</span>
+              <ul v-if="rma.claim_details?.reasons?.length" class="min-w-48 space-y-3">
+                <li v-for="(reason, index) in rma.claim_details.reasons" :key="index">
+                  <span class="font-medium text-gray-900">{{ reason.code ? $t(`claimForm.${reason.code}`) : reason.label }}</span>
+                  <p v-if="reason.details" class="mt-1 whitespace-pre-wrap break-words text-xs">{{ reason.details }}</p>
+                </li>
+              </ul>
+              <span v-else class="capitalize">{{ $label(rma.reason) }}</span>
+            </td>
+            <td class="px-6 py-4 text-sm text-gray-600">
+              <p class="min-w-48 max-w-xs whitespace-pre-wrap break-words">{{ rma.claim_details?.notes || '-' }}</p>
             </td>
             <td class="px-6 py-4 text-sm">
               <span v-if="rma.condition" :class="getConditionBadge(rma.condition)" class="capitalize">{{
@@ -94,8 +125,10 @@
               <button @click="deleteRMA(rma.id)" class="text-red-600 hover:text-red-900">{{ $t('common.delete') }}</button>
             </td>
           </tr>
+          <tr v-if="!rmas.data?.length"><td :colspan="canInspect ? 11 : 10" class="p-8 text-center text-gray-500">{{ $t('common.noData') }}</td></tr>
         </tbody>
       </table>
+      </div>
 
       <!-- Pagination -->
       <div v-if="rmas.data?.length" class="px-6 py-4 bg-gray-50 flex justify-between">
@@ -227,7 +260,7 @@
           </div>
 
           <!-- Shared form fields -->
-          <div class="grid grid-cols-2 gap-4">
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label class="block text-sm font-medium text-gray-700 mb-1">{{ $t('ui.customerName') }}</label>
               <input v-model="form.customer_name" required class="input" />
@@ -405,6 +438,9 @@
                 class="w-full h-full object-cover cursor-pointer hover:opacity-90 transition"
                 @click="openFileInNewTab(file.url)" />
             </div>
+            <div v-else-if="file.mime_type && file.mime_type.startsWith('video/')" class="aspect-square bg-gray-100 flex items-center">
+              <video :src="file.url" :aria-label="file.original_name" controls preload="metadata" class="w-full max-h-full"></video>
+            </div>
             <div v-else
               class="aspect-square bg-red-50 flex items-center justify-center cursor-pointer hover:bg-red-100 transition"
               @click="openFileInNewTab(file.url)">
@@ -430,10 +466,26 @@
 import { uiText, uiLocale } from '../../utils/uiText';
 
 import { ref, computed, onMounted, onUnmounted } from 'vue';
-import { useRoute } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 import api from '../../services/api';
+defineProps({embedded: {type: Boolean, default: false}});
+import { useAuthStore } from '../../stores/auth';
 
 const route = useRoute();
+const router = useRouter();
+const authStore = useAuthStore();
+const canInspect = computed(() => ['superadmin', 'admin', 'sales', 'staff'].includes(authStore.user?.role));
+const selectedInspectionIds = ref([]);
+const isInspectable = rma => ['pending', 'approved', 'received'].includes(rma.status);
+const eligibleInspectionIds = computed(() => (rmas.value.data || []).filter(isInspectable).map(rma => rma.id));
+const allInspectionSelected = computed(() => eligibleInspectionIds.value.length > 0 && eligibleInspectionIds.value.every(id => selectedInspectionIds.value.includes(id)));
+const someInspectionSelected = computed(() => eligibleInspectionIds.value.some(id => selectedInspectionIds.value.includes(id)));
+const toggleInspectionPage = () => {
+  selectedInspectionIds.value = allInspectionSelected.value
+    ? selectedInspectionIds.value.filter(id => !eligibleInspectionIds.value.includes(id))
+    : [...new Set([...selectedInspectionIds.value, ...eligibleInspectionIds.value])].slice(0, 50);
+};
+const openBulkInspection = () => router.push({ name: 'RMABulkInspection', query: { ids: selectedInspectionIds.value.join(',') } });
 const rmas = ref({ data: [] });
 const sales = ref([]);
 const saleItems = ref([]);
@@ -645,6 +697,8 @@ const loadRMAs = async (page = 1) => {
   try {
     const response = await api.get('/rmas', { params: { page, ...filters.value } });
     rmas.value = response.data;
+    const unavailable = (rmas.value.data || []).filter(rma => !isInspectable(rma)).map(rma => rma.id);
+    selectedInspectionIds.value = selectedInspectionIds.value.filter(id => !unavailable.includes(id));
   } catch (err) {
     console.error(err);
   } finally {

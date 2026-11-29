@@ -13,11 +13,17 @@ class DeliveryItem extends Model
         'delivery_id',
         'product_id',
         'quantity',
-        'serial_number'
+        'serial_number',
+        'product_number',
+        'mac_address',
+        'box_number',
+        'units_per_box',
     ];
 
     protected $casts = [
         'quantity' => 'integer',
+        'box_number' => 'integer',
+        'units_per_box' => 'integer',
     ];
 
     /**

@@ -1,7 +1,7 @@
 <template>
-  <div class="drag-drop-builder grid grid-cols-12 gap-6 h-screen overflow-hidden">
+  <div class="drag-drop-builder grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-6 lg:h-[calc(100dvh-9rem)] lg:overflow-hidden">
     <!-- Left Sidebar - Section Library -->
-    <div class="col-span-3 bg-white border-r border-gray-200 overflow-y-auto">
+    <div class="lg:col-span-3 bg-white border border-gray-200 rounded-lg lg:rounded-none lg:border-0 lg:border-r overflow-y-auto max-h-80 lg:max-h-none">
       <div class="p-4 border-b border-gray-200 sticky top-0 bg-white z-10">
         <h3 class="font-semibold text-lg">{{ $t('ui.sectionLibrary') }}</h3>
         <p class="text-sm text-gray-600">{{ $t('ui.dragSectionsToCanvas') }}</p>
@@ -47,7 +47,7 @@
     </div>
 
     <!-- Center - Canvas -->
-    <div class="col-span-6 bg-gray-100 overflow-y-auto">
+    <div class="lg:col-span-6 bg-gray-100 overflow-y-auto min-w-0">
       <div class="p-6">
         <div class="bg-white rounded-lg shadow-lg min-h-screen">
           <!-- Page Header Info -->
@@ -144,7 +144,7 @@
     </div>
 
     <!-- Right Sidebar - Properties Editor -->
-    <div class="col-span-3 bg-white border-l border-gray-200 overflow-y-auto">
+    <div class="lg:col-span-3 bg-white border border-gray-200 rounded-lg lg:rounded-none lg:border-0 lg:border-l overflow-y-auto max-h-96 lg:max-h-none">
       <div class="p-4 border-b border-gray-200 sticky top-0 bg-white z-10">
         <h3 class="font-semibold text-lg">{{ $t('ui.properties') }}</h3>
       </div>

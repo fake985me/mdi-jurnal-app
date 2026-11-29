@@ -27,13 +27,13 @@
         <h1 
           v-if="content.title" 
           class="text-4xl md:text-6xl font-bold text-white mb-4"
-          v-html="content.title"
+          v-html="sanitizeHtml(content.title)"
         ></h1>
         
         <p 
           v-if="content.subtitle" 
           class="text-xl md:text-2xl text-white/90 mb-8"
-          v-html="content.subtitle"
+          v-html="sanitizeHtml(content.subtitle)"
         ></p>
         
         <div v-if="content.ctaText && content.ctaLink" class="flex gap-4" :class="buttonAlignClass">
@@ -50,6 +50,7 @@
 </template>
 
 <script setup>
+import { sanitizeHtml } from '../../utils/sanitizeHtml';
 import { computed } from 'vue'
 
 const props = defineProps({
@@ -76,12 +77,12 @@ const props = defineProps({
 
 const heightClass = computed(() => {
   const heights = {
-    sm: 'min-h-[400px]',
-    md: 'min-h-[600px]',
-    lg: 'min-h-[800px]',
-    full: 'min-h-screen',
+    sm: 'min-h-[320px] sm:min-h-[400px]',
+    md: 'min-h-[420px] sm:min-h-[560px]',
+    lg: 'min-h-[520px] sm:min-h-[75dvh]',
+    full: 'min-h-[calc(100dvh-4rem)]',
   }
-  return heights[props.settings.height] || 'min-h-screen'
+  return heights[props.settings.height] || 'min-h-[calc(100dvh-4rem)]'
 })
 
 const textAlignClass = computed(() => {

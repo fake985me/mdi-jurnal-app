@@ -50,6 +50,23 @@ class RMA extends Model
         'evidence_files' => 'array',
     ];
 
+    public function getClaimDetailsAttribute(): array
+    {
+        $notes = str_replace("\r\n", "\n", $this->notes ?? '');
+        if (!$this->warranty_claim_flow || !str_starts_with($notes, "Claim Reason:\n- ")) {
+            return ['reasons' => [], 'notes' => $this->notes];
+        }
+
+        [$reasonText, $additionalNotes] = array_pad(explode("\n\nNotes:\n", substr($notes, strlen("Claim Reason:\n- ")), 2), 2, null);
+        $labels = ['Faulty (Hardware)' => 'hardware', 'Faulty (Software)' => 'software', 'Overheating' => 'overheating', 'Power issues' => 'power', 'Other' => 'other'];
+        $reasons = array_map(function ($line) use ($labels) {
+            [$label, $details] = array_pad(explode(': ', $line, 2), 2, null);
+            return ['code' => $labels[$label] ?? null, 'label' => $label, 'details' => $details];
+        }, explode("\n- ", $reasonText));
+
+        return ['reasons' => $reasons, 'notes' => $additionalNotes];
+    }
+
     /**
      * Get the warranty (optional)
      */

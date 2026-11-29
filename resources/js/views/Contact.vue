@@ -15,8 +15,8 @@
         </div>
       </div>
       <div class="flex items-stretch justify-center">
-        <div class="grid md:grid-cols-2">
-          <div class="h-full pr-6">
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-8 w-full">
+          <div class="h-full lg:pr-6 min-w-0">
             <!-- Description -->
             <p v-if="contactsByType.description?.[0]" class="mt-3 mb-12 text-lg text-gray-600 dark:text-slate-400">
               {{ contactsByType.description[0].value }}
@@ -62,18 +62,18 @@
                   <h3 class="mb-2 text-lg font-medium leading-6 text-gray-900 dark:text-white">{{ $t('labels.contact') }}</h3>
 
                   <!-- Phone Numbers -->
-                  <ul v-if="contactsByType.phone?.length" class="space-y-2 space-x-10 text-sm text-gray-700 dark:text-gray-400">
+                  <ul v-if="contactsByType.phone?.length" class="space-y-2 text-sm text-gray-700 dark:text-gray-400">
                     <li v-for="phone in contactsByType.phone" :key="phone.id">
-                      <strong v-if="phone.label">{{ phone.label }} :</strong>
-                      <span class="text-blue-600 text-lg md:inline">{{ phone.value }}</span>
+                      <strong v-if="phone.label">{{ phone.label }} : </strong>
+                      <span class="text-blue-600 text-base sm:text-lg md:inline">{{ phone.value }}</span>
                     </li>
                   </ul>
 
                   <!-- Email Addresses -->
-                  <ul v-if="contactsByType.email?.length" class="space-y-2 space-x-10 text-sm text-gray-700 dark:text-gray-400">
+                  <ul v-if="contactsByType.email?.length" class="space-y-2 mt-2 text-sm text-gray-700 dark:text-gray-400 wrap-break-word">
                     <li v-for="email in contactsByType.email" :key="email.id">
                       <strong v-if="email.label">{{ email.label }} : </strong>
-                      <a :href="`mailto:${email.value}`" class="text-blue-600 hover:underline">
+                      <a :href="`mailto:${email.value}`" class="text-blue-600 hover:underline break-all sm:break-normal">
                         <span class="md:inline">{{ email.value }}</span>
                       </a>
                     </li>

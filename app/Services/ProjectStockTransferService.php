@@ -7,11 +7,13 @@ use Illuminate\Support\Facades\DB;
 
 class ProjectStockTransferService
 {
-    public function request(ProjectInvestmentItem $item, string $action = 'allocation', ?int $quantity = null, ?array $serials = null): StockTransfer
+    public function request(ProjectInvestmentItem $item, string $action = 'allocation', ?int $quantity = null, ?array $serials = null, ?string $clientReference = null): StockTransfer
     {
         $project = $item->project;
         $default = Warehouse::getDefault();
-        if (!$default || !$project->warehouse_id || $default->id == $project->warehouse_id) throw new \RuntimeException('Gudang asal dan gudang proyek harus tersedia dan berbeda.');
+        if ($project->type === 'maintenance_service' && (!$clientReference || $action !== 'client_request')) throw new \RuntimeException('Pengiriman MSA memerlukan tiket atau permintaan client.');
+        $clientDelivery = $project->type === 'maintenance_service' && $project->customer_id && !$project->warehouse_id;
+        if (!$default || (!$clientDelivery && (!$project->warehouse_id || $default->id == $project->warehouse_id))) throw new \RuntimeException('Gudang asal dan gudang proyek harus tersedia dan berbeda.');
         return StockTransfer::create([
             'project_investment_item_id' => $item->id, 'returned_item_id' => $action === 'replacement' ? null : $item->returned_item_id,
             'project_action' => $action, 'product_id' => $item->product_id, 'quantity' => $quantity ?? $item->quantity,
@@ -19,7 +21,8 @@ class ProjectStockTransferService
             'from_warehouse_id' => $action === 'return' ? $project->warehouse_id : $default->id,
             'to_warehouse_id' => $action === 'return' ? $default->id : $project->warehouse_id,
             'status' => 'pending', 'transferred_by' => auth()->id(),
-            'notes' => $project->project_code.' · '.$action.' · '.$item->product?->title,
+            ...($clientReference ? ['client_request_reference' => $clientReference] : []),
+            'notes' => $project->project_code.' · '.$action.' · '.$item->product?->title.($clientReference ? ' · '.$clientReference : ''),
         ]);
     }
 
@@ -47,7 +50,7 @@ class ProjectStockTransferService
             } elseif ($target === 'completed') {
                 if ($transfer->status !== 'in_transit') throw new \RuntimeException('Barang harus dikirim sebelum diterima.');
                 if ($recovered && $returning) $recovered->increment('available_quantity', $transfer->quantity);
-                elseif (!$recovered) $stock->addStock($transfer->product_id, $transfer->quantity, 'stock_transfer', $transfer->id, $transfer->notes, $transfer->to_warehouse_id);
+                elseif (!$recovered && $transfer->to_warehouse_id) $stock->addStock($transfer->product_id, $transfer->quantity, 'stock_transfer', $transfer->id, $transfer->notes, $transfer->to_warehouse_id);
                 $transfer->update(['status' => $target, 'received_at' => now(), 'received_by' => auth()->id()]);
                 $item->update(['stock_deducted' => !$returning]);
             } elseif ($target === 'cancelled') {

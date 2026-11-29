@@ -1,7 +1,7 @@
 <template>
   <div class="space-y-6">
     <!-- Header -->
-    <div class="flex justify-between items-center">
+    <div class="flex flex-wrap justify-between items-center gap-3">
       <div>
         <h2 class="text-2xl font-bold bg-gradient-to-r from-orange-600 to-red-600 bg-clip-text text-transparent">{{ $t('pageTitles.Lendings') }}</h2>
         <p class="text-sm text-gray-600 mt-1">{{ $t('ui.trackBorrowedItemsAndReturns') }}</p>
@@ -87,7 +87,7 @@
         <h3 class="text-2xl font-bold mb-6">{{ $t('ui.newLending2') }}</h3>
         
         <form @submit.prevent="saveLending" class="space-y-4">
-          <div class="grid grid-cols-2 gap-4">
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label class="block text-sm font-medium text-gray-700 mb-1">{{ $t('ui.lendingCode') }}</label>
               <input v-model="form.lending_code" required class="input" />
@@ -117,7 +117,7 @@
               <label class="block text-sm font-medium text-gray-700 mb-1">{{ $t('ui.lendingDate') }}</label>
               <input v-model="form.lending_date" type="date" required class="input" />
             </div>
-            <div class="col-span-2">
+            <div class="sm:col-span-2">
               <label class="block text-sm font-medium text-gray-700 mb-1">{{ $t('ui.expectedReturnDate') }}</label>
               <input v-model="form.expected_return_date" type="date" required class="input" />
             </div>

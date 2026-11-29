@@ -1,7 +1,7 @@
 <template>
   <div class="space-y-6" :class="{ 'form-page': formPage }">
     <!-- Header -->
-    <div class="flex justify-between items-center">
+    <div class="flex flex-wrap justify-between items-center gap-3">
       <div>
         <h2 class="text-2xl font-bold bg-linear-to-r from-violet-600 to-purple-600 bg-clip-text text-transparent">
           {{ $t('pageTitles.Customers') }}
@@ -61,7 +61,7 @@
     </div>
 
     <!-- Customers Table -->
-
+    <div class="table-wrapper">
       <div class="card-header">
         <h3 class="text-lg font-semibold text-gray-900">{{ $t('ui.customerList') }}</h3>
       </div>
@@ -126,7 +126,7 @@
       </table>
 
       <!-- Pagination -->
-      <div v-if="customers.data?.length" class="px-6 py-4 bg-gray-50 flex justify-between items-center border-t">
+      <div v-if="customers.data?.length" class="px-4 sm:px-6 py-4 bg-gray-50 flex flex-wrap justify-between items-center gap-2 border-t">
         <p class="text-sm text-gray-700">{{ $t('sales.showing') }} {{ customers.from }} {{ $t('ui.to') }} {{ customers.to }} {{ $t('sales.of') }} {{ customers.total }}</p>
         <div class="flex space-x-2">
           <button @click="loadCustomers(customers.current_page - 1)" :disabled="!customers.prev_page_url"
@@ -135,10 +135,11 @@
             class="btn-secondary disabled:opacity-50">{{ $t('sales.next') }}</button>
         </div>
       </div>
+    </div>
 
     <!-- Detail Modal -->
     <div v-if="showDetailModal" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4 animate-fade-in">
-      <div class="bg-white rounded-xl p-6 w-full overflow-y-auto shadow-md">
+      <div class="bg-white rounded-xl p-5 sm:p-6 w-full max-w-2xl max-h-[90dvh] overflow-y-auto shadow-md">
         <div class="flex justify-between items-start mb-4">
           <div>
             <h3 class="text-xl font-bold text-gray-900">{{ detail?.name }}</h3>
@@ -149,14 +150,14 @@
 
         <div v-if="detailLoading" class="p-8 text-center text-gray-600">{{ $t('common.loading') }}</div>
         <div v-else-if="detail" class="space-y-4">
-          <div class="grid grid-cols-2 gap-4 p-4 bg-gray-50 rounded-lg">
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 p-4 bg-gray-50 rounded-lg">
             <div><span class="text-xs text-gray-500">{{ $t('labels.company') }}</span><p class="text-sm font-medium">{{ detail.company || '—' }}</p></div>
             <div><span class="text-xs text-gray-500">{{ $t('ui.type') }}</span><p class="text-sm font-medium capitalize">{{ $label(detail.type) }}</p></div>
-            <div><span class="text-xs text-gray-500">{{ $t('labels.email') }}</span><p class="text-sm font-medium">{{ detail.email || '—' }}</p></div>
+            <div><span class="text-xs text-gray-500">{{ $t('labels.email') }}</span><p class="text-sm font-medium break-all">{{ detail.email || '—' }}</p></div>
             <div><span class="text-xs text-gray-500">{{ $t('labels.phone') }}</span><p class="text-sm font-medium">{{ detail.phone || '—' }}</p></div>
             <div><span class="text-xs text-gray-500">{{ $t('ui.altPhone') }}</span><p class="text-sm font-medium">{{ detail.phone_alt || '—' }}</p></div>
             <div><span class="text-xs text-gray-500">NPWP</span><p class="text-sm font-medium">{{ detail.npwp || '—' }}</p></div>
-            <div class="col-span-2"><span class="text-xs text-gray-500">{{ $t('labels.address') }}</span><p class="text-sm font-medium">{{ [detail.address, detail.city, detail.province, detail.postal_code].filter(Boolean).join(', ') || '—' }}</p></div>
+            <div class="sm:col-span-2"><span class="text-xs text-gray-500">{{ $t('labels.address') }}</span><p class="text-sm font-medium">{{ [detail.address, detail.city, detail.province, detail.postal_code].filter(Boolean).join(', ') || '—' }}</p></div>
             <div><span class="text-xs text-gray-500">{{ $t('ui.totalSales') }}</span><p class="text-sm font-bold text-emerald-700">{{ formatCurrency(detail.total_sales) }}</p></div>
             <div><span class="text-xs text-gray-500">{{ $t('ui.salesCount') }}</span><p class="text-sm font-bold">{{ detail.sales_count || 0 }}</p></div>
           </div>
@@ -189,14 +190,16 @@
     </div>
 
     <!-- Create/Edit Modal -->
-    <div v-if="showModal" class="tab-form" :class="formPage ? 'mx-auto py-8' : 'fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4 animate-fade-in'"
+    <div v-if="showModal" class="tab-form" :class="formPage ? 'mx-auto py-4 sm:py-8' : 'fixed inset-0 z-50 bg-black bg-opacity-50 flex items-center justify-center p-4 animate-fade-in'"
           @click.self="closeModalform">
-      <div class="bg-white rounded-xl p-6 w-full overflow-y-auto shadow-md" :class="formPage">
-        <h3 class="text-xl font-bold mb-4 text-gray-900">{{ editingId ? $t('ui.editCustomer') : $t('ui.addCustomer') }}</h3>
-        <button type="button" @click="closeModalform" class="text-gray-400 hover:text-gray-600 text-3xl leading-none transition-colors">&times;</button>
+      <div class="bg-white rounded-xl p-5 sm:p-6 w-full overflow-y-auto shadow-md" :class="formPage ? '' : 'max-w-2xl max-h-[90dvh]'">
+        <div class="flex items-center justify-between mb-4">
+          <h3 class="text-xl font-bold text-gray-900">{{ editingId ? $t('ui.editCustomer') : $t('ui.addCustomer') }}</h3>
+          <button type="button" @click="closeModalform" class="text-gray-400 hover:text-gray-600 text-3xl leading-none transition-colors">&times;</button>
+        </div>
 
         <form @submit.prevent="saveCustomer" class="space-y-4">
-          <div class="grid grid-cols-2 gap-4">
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label class="block text-sm font-medium text-gray-700 mb-1">{{ $t('ui.name2') }}</label>
               <input v-model="form.name" type="text" required class="input" :placeholder="$t('ui.customerName2')" />
@@ -224,7 +227,7 @@
                 <option value="company">{{ $t('labels.company') }}</option>
               </select>
             </div>
-            <div class="col-span-2">
+            <div class="sm:col-span-2">
               <label class="block text-sm font-medium text-gray-700 mb-1">{{ $t('labels.address') }}</label>
               <textarea v-model="form.address" rows="2" class="input" :placeholder="$t('ui.streetAddress')"></textarea>
             </div>

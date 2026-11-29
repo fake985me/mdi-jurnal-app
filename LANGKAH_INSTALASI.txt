@@ -1,0 +1,159 @@
+========================================================================
+PANDUAN LANGKAH INSTALASI PROYEK MDI JURNAL APP (TANPA .env.development)
+========================================================================
+
+Dokumen ini menjelaskan langkah-langkah lengkap penghapusan database
+development lama serta instalasi ulang aplikasi dari awal menggunakan
+konfigurasi standar .env pada Laragon / MySQL.
+
+
+------------------------------------------------------------------------
+BAGIAN A — PENGHAPUSAN DATABASE & FILE DEVELOPMENT LAMA
+------------------------------------------------------------------------
+
+1. Hentikan proses server lama yang memakai flag --env=development
+   (jika masih berjalan di terminal, tekan Ctrl + C).
+
+2. Hapus file konfigurasi dan cache khusus development:
+   PowerShell:
+     Remove-Item -Path .env.development, storage/logs/development.log, storage/framework/development, storage/app/private/security/development-login.txt -Recurse -Force -ErrorAction SilentlyContinue
+
+3. Hapus database MySQL "mdiapp_development" beserta user "mdiapp_dev":
+   Perintah MySQL:
+     DROP DATABASE IF EXISTS mdiapp_development;
+     DROP USER IF EXISTS 'mdiapp_dev'@'localhost';
+     DROP USER IF EXISTS 'mdiapp_dev'@'127.0.0.1';
+
+
+------------------------------------------------------------------------
+BAGIAN B — INSTALASI PROYEK DARI AWAL (MENGGUNAKAN .env STANDAR)
+------------------------------------------------------------------------
+
+LANGKAH 1: Masuk ke folder proyek & instal dependensi
+-----------------------------------------------------
+  cd C:\laragon\www\mdi-jurnal-app
+  composer install
+  npm install
+
+  (Catatan: jika muncul peringatan peer dependency saat npm install,
+   gunakan: npm install --legacy-peer-deps)
+
+
+LANGKAH 2: Buat database MySQL utama
+------------------------------------
+Pastikan MySQL di Laragon aktif, lalu jalankan perintah SQL berikut:
+
+  CREATE DATABASE mdi_jurnal CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+
+
+LANGKAH 3: Siapkan file .env standar & generate APP_KEY
+-------------------------------------------------------
+1. Salin file contoh konfigurasi:
+     copy .env.example .env
+
+2. Atur konfigurasi utama di dalam file .env:
+     APP_NAME="MDI Jurnal App"
+     APP_ENV=local
+     APP_DEBUG=true
+     APP_URL=http://127.0.0.1:8000
+
+     SANCTUM_STATEFUL_DOMAINS=127.0.0.1:8000,localhost:8000,127.0.0.1:5173,localhost:5173
+     CORS_ALLOWED_ORIGINS=http://127.0.0.1:8000,http://localhost:8000,http://127.0.0.1:5173,http://localhost:5173
+
+     DB_CONNECTION=mysql
+     DB_HOST=127.0.0.1
+     DB_PORT=3306
+     DB_DATABASE=mdi_jurnal
+     DB_USERNAME=root
+     DB_PASSWORD=
+
+     MAIL_MAILER=log
+
+     # Diisi sementara untuk membuat akun SuperAdmin saat db:seed
+     # Password wajib minimal 16 karakter
+     BOOTSTRAP_ADMIN_EMAIL=admin@perusahaan.com
+     BOOTSTRAP_ADMIN_PASSWORD=AdminMdiJurnal2026!Strong
+
+     # Daftar email yang diizinkan masuk ke Dashboard (pisahkan koma)
+     INTERNAL_ALLOWED_EMAILS=admin@perusahaan.com
+
+3. Buat kunci enkripsi aplikasi Laravel:
+     php artisan key:generate
+
+
+LANGKAH 4: Jalankan Migrasi Database
+------------------------------------
+Jalankan seluruh file migrasi untuk membuat semua tabel beserta tarif
+pajak awal (PPN 11% dan PPh 23 2%):
+
+  php artisan migrate
+
+
+LANGKAH 5: Jalankan Seeder (Admin, Gudang Utama, & Konten Master)
+-----------------------------------------------------------------
+1. Seeder utama (membuat akun SuperAdmin pertama + konten CMS website):
+     php artisan db:seed
+
+2. Seeder Gudang Utama default (WH-001 - Gudang Utama):
+     php artisan db:seed --class=WarehouseSeeder
+
+3. (Opsional) Seeder katalog produk & template halaman awal:
+     php artisan db:seed --class=CategorySeeder
+     php artisan db:seed --class=BrandSeeder
+     php artisan db:seed --class=SubCategorySeeder
+     php artisan db:seed --class=ProductsSeeder
+     php artisan db:seed --class=PublicProductSeeder
+     php artisan db:seed --class=PageBuilderSeeder
+
+4. Setelah seeder selesai, kosongkan BOOTSTRAP_ADMIN_PASSWORD di .env
+   demi keamanan (biarkan INTERNAL_ALLOWED_EMAILS tetap terisi), lalu
+   bersihkan cache konfigurasi:
+     php artisan config:clear
+
+
+LANGKAH 6: Buat Symbolic Link Storage
+-------------------------------------
+Agar file publik (gambar produk, aset website, kop surat) dapat diakses:
+
+  php artisan storage:link
+
+
+LANGKAH 7: Jalankan Aplikasi
+----------------------------
+Buka 2 terminal terpisah:
+
+  Terminal 1 (Server Backend Laravel):
+    php artisan serve --host=127.0.0.1 --port=8000
+
+  Terminal 2 (Server Frontend Vite):
+    npm run dev
+
+  (Atau untuk mode produksi tanpa npm run dev, jalankan: npm run build)
+
+
+LANGKAH 8: Login Pertama & Kode OTP 2FA
+---------------------------------------
+1. Buka browser ke:
+     http://127.0.0.1:8000/login
+
+   (Penting: selalu akses menggunakan alamat yang sama dengan APP_URL,
+    yaitu http://127.0.0.1:8000, agar cookie sesi dan CSRF sesuai).
+
+2. Login menggunakan kredensial SuperAdmin yang telah dipasang:
+     Email    : admin@perusahaan.com
+     Password : AdminMdiJurnal2026!Strong
+
+3. Ambil kode verifikasi OTP 2FA (6 digit):
+   Karena MAIL_MAILER=log, kode 6 digit OTP tercatat otomatis di bagian
+   paling bawah file log standar:
+     storage/logs/laravel.log
+
+4. Setelah masuk ke Dashboard:
+   - Gudang Utama (WH-001) dan Master Pajak (PPN 11%, PPh 23 2%) sudah
+     tersedia otomatis.
+   - Buka menu "Sales People" untuk menambahkan minimal 1 nama sales
+     aktif sebelum membuat transaksi Penjualan atau Proyek baru.
+   - Jika Anda menambahkan akun pengguna baru di menu "Users", pastikan
+     email pengguna tersebut juga ditambahkan ke INTERNAL_ALLOWED_EMAILS
+     di dalam file .env lalu jalankan: php artisan config:clear
+========================================================================

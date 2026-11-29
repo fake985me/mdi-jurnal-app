@@ -2,120 +2,128 @@
 
 namespace App\Imports;
 
-use App\Models\Delivery;
-use App\Models\DeliveryItem;
-use App\Models\Product;
-use Maatwebsite\Excel\Concerns\ToArray;
-use Maatwebsite\Excel\Concerns\WithHeadingRow;
-use Illuminate\Support\Facades\Log;
+use App\Models\{Delivery, DeliveryItem};
+use Illuminate\Support\Facades\DB;
+use Maatwebsite\Excel\Concerns\{ToArray, WithHeadingRow};
 
 class DeliverySerialImport implements ToArray, WithHeadingRow
 {
-    protected Delivery $delivery;
     protected array $errors = [];
     protected int $importedCount = 0;
 
-    public function __construct(Delivery $delivery)
-    {
-        $this->delivery = $delivery;
-    }
+    public function __construct(protected Delivery $delivery) {}
 
-    /**
-     * Process the imported array
-     */
     public function array(array $rows)
     {
-        // Ensure sale items are loaded
-        if (!$this->delivery->relationLoaded('sale') || !$this->delivery->sale->relationLoaded('items')) {
-            $this->delivery->load('sale.items.product');
-        }
-
-        foreach ($rows as $index => $row) {
-            $rowNumber = $index + 2; // +2 because of header row and 0-index
-
-            // Normalize heading keys — Maatwebsite lowercases and replaces spaces with underscores
-            $serialNumber = trim($row['serial_number'] ?? '');
-            if (empty($serialNumber)) {
-                continue; // Skip rows without serial number
+        DB::transaction(function () use ($rows) {
+            $delivery = Delivery::whereKey($this->delivery->id)->lockForUpdate()->firstOrFail();
+            $delivery->load('sale.items.product');
+            if (!$delivery->sale || $delivery->sale->trashed() || $delivery->sale->status === 'cancelled') {
+                throw new \RuntimeException('Penjualan tidak aktif. Serial number tidak dapat diimpor.');
             }
-
-            // Find product by SKU or product_name
-            $product = null;
-            $sku = trim($row['sku'] ?? '');
-            $productName = trim($row['product_name'] ?? '');
-
-            if (!empty($sku)) {
-                $product = Product::where('sku', $sku)->first();
-            }
-            if (!$product && !empty($productName)) {
-                // Try exact match first, then like match
-                $product = Product::where('title', $productName)->first();
-                if (!$product) {
-                    $product = Product::where('title', 'like', '%' . $productName . '%')->first();
+            // Manual material lines are billed on the sale, but are dispatched
+            // separately and have no inventory product to receive serials.
+            $products = $delivery->sale->items->whereNotNull('product_id')->groupBy('product_id');
+            $resetPacking = false;
+            // A complete re-import can safely replace the packing layout. Keep the old
+            // layout intact on any error so a rejected row cannot lose its box.
+            foreach ($products as $productId => $saleItems) {
+                $product = $saleItems->first()->product;
+                $incoming = collect($rows)->filter(function ($row) use ($product) {
+                    $sku = trim((string) ($row['sku'] ?? ''));
+                    return $sku !== '' ? $sku === $product?->sku
+                        : trim((string) ($row['product_name'] ?? '')) === $product?->title;
+                });
+                $serials = $incoming->map(fn ($row) => strtolower(trim((string) ($row['serial_number'] ?? $row['sn'] ?? ''))))->filter()->all();
+                $existing = DeliveryItem::where('delivery_id', $delivery->id)->where('product_id', $productId)->get()
+                    ->filter(fn ($item) => trim((string) $item->serial_number) !== '');
+                if ($existing->isNotEmpty() && $incoming->contains(fn ($row) => !empty($row['units_per_box'])) &&
+                    $existing->every(fn ($item) => in_array(strtolower(trim($item->serial_number)), $serials, true))) {
+                    DeliveryItem::whereIn('id', $existing->pluck('id'))->update(['box_number' => null, 'units_per_box' => null]);
+                    $resetPacking = true;
                 }
             }
-
-            if (!$product) {
-                $this->errors[] = "Baris {$rowNumber}: Produk tidak ditemukan (SKU: " . ($sku ?: '-') . ", Nama: " . ($productName ?: '-') . ")";
-                continue;
+            $seen = [];
+            foreach ($rows as $index => $row) {
+                $line = $index + 2;
+                $serial = trim((string) ($row['serial_number'] ?? $row['sn'] ?? ''));
+                $productNumber = trim((string) ($row['product_number'] ?? ''));
+                if ($serial === '' && $productNumber === '') continue;
+                try {
+                    if ($serial === '' || strlen($serial) > 255 || preg_match('/[,\r\n]/', $serial)) {
+                        throw new \RuntimeException('Isi satu serial number per baris (maksimal 255 karakter).');
+                    }
+                    if (mb_strlen($productNumber) > 255) throw new \RuntimeException('product_number maksimal 255 karakter dan boleh kosong.');
+                    $sku = trim((string) ($row['sku'] ?? ''));
+                    $name = trim((string) ($row['product_name'] ?? ''));
+                    $matches = $products->filter(fn ($items) => $sku !== ''
+                        ? $items->first()->product?->sku === $sku
+                        : ($name !== '' && $items->first()->product?->title === $name));
+                    if ($matches->count() !== 1) throw new \RuntimeException('SKU/nama produk harus sesuai dengan satu produk pada penjualan.');
+                    $saleItems = $matches->first();
+                    $productId = $saleItems->first()->product_id;
+                    $quantity = (int) $saleItems->sum('quantity');
+                    $sizeValue = $row['units_per_box'] ?? null;
+                    $size = $sizeValue === null || $sizeValue === '' ? null : filter_var($sizeValue, FILTER_VALIDATE_INT);
+                    $boxValue = $row['box_number'] ?? null;
+                    $box = $boxValue === null || $boxValue === '' ? null : filter_var($boxValue, FILTER_VALIDATE_INT);
+                    if (($size !== null && (!$size || $size < 1 || $size > 100000)) || ($box !== null && (!$box || $box < 1 || $box > 100000))) {
+                        throw new \RuntimeException('box_number dan units_per_box harus bilangan bulat positif (maksimal 100000).');
+                    }
+                    $key = $productId.':'.strtolower($serial);
+                    if (isset($seen[$key])) throw new \RuntimeException('Serial number duplikat di dalam file.');
+                    $seen[$key] = true;
+                    $items = DeliveryItem::where('delivery_id', $delivery->id)->where('product_id', $productId)->lockForUpdate()->get();
+                    $existing = $items->first(fn ($item) => strtolower(trim((string) $item->serial_number)) === strtolower($serial));
+                    $serialized = $items->filter(fn ($item) => trim((string) $item->serial_number) !== '');
+                    $serialCount = $serialized->sum(fn ($item) => count(array_filter(preg_split('/[,\r\n]+/', $item->serial_number), fn ($value) => trim($value) !== '')));
+                    if (!$existing && $serialCount >= $quantity) throw new \RuntimeException('Jumlah serial number melebihi jumlah produk pada penjualan.');
+                    $knownSize = $items->first(fn ($item) => $item->units_per_box)?->units_per_box;
+                    $size ??= $knownSize ?: $quantity;
+                    if ($knownSize && $size !== $knownSize && $serialized->contains(fn ($item) => !$existing || $item->id !== $existing->id)) {
+                        throw new \RuntimeException('units_per_box harus konsisten untuk produk yang sama.');
+                    }
+                    $otherUnits = $serialized->filter(fn ($item) => !$existing || $item->id !== $existing->id);
+                    if (!$box) {
+                        $box = $existing?->box_number ?: 1;
+                        while ($otherUnits->where('box_number', $box)->count() >= $size) $box++;
+                    }
+                    if ($otherUnits->where('box_number', $box)->count() >= $size) {
+                        throw new \RuntimeException("Box {$box} melebihi jumlah isi per box ({$size}).");
+                    }
+                    $attributes = ['serial_number' => $serial, 'product_number' => array_key_exists('product_number', $row) ? ($productNumber === '' ? null : $productNumber) : $existing?->product_number,
+                        'box_number' => $box, 'units_per_box' => $size];
+                    if ($existing) {
+                        $existing->update($attributes);
+                    } else {
+                        $placeholder = $items->first(fn ($item) => trim((string) $item->serial_number) === '');
+                        // New rows retain Excel order, including the final unit that
+                        // consumes the original aggregate placeholder.
+                        if ($placeholder && $placeholder->quantity <= 1) $placeholder->delete();
+                        elseif ($placeholder) $placeholder->decrement('quantity');
+                        DeliveryItem::create($attributes + ['delivery_id' => $delivery->id, 'product_id' => $productId, 'quantity' => 1]);
+                    }
+                    $this->importedCount++;
+                } catch (\RuntimeException $error) {
+                    $this->errors[] = "Baris {$line}: ".$error->getMessage();
+                }
             }
-
-            // Check if this product is in the sale
-            $saleItem = $this->delivery->sale->items->where('product_id', $product->id)->first();
-            if (!$saleItem) {
-                $this->errors[] = "Baris {$rowNumber}: Produk '{$product->title}' tidak ada di sale ini";
-                continue;
+            if ($resetPacking && $this->errors) {
+                throw new \RuntimeException('Pembagian box tidak disimpan. '.implode(' ', $this->errors));
             }
-
-            // Check if serial number already exists for this delivery+product
-            $existingWithSN = DeliveryItem::where('delivery_id', $this->delivery->id)
-                ->where('product_id', $product->id)
-                ->where('serial_number', $serialNumber)
-                ->exists();
-
-            if ($existingWithSN) {
-                $this->errors[] = "Baris {$rowNumber}: Serial number '{$serialNumber}' sudah ada untuk produk '{$product->title}'";
-                continue;
+            if ($this->importedCount > 0) {
+                // A sale-created delivery may not have item rows yet. Retain all
+                // remaining goods, including products absent from this partial file.
+                foreach ($products as $productId => $saleItems) {
+                    $recorded = DeliveryItem::where('delivery_id', $delivery->id)->where('product_id', $productId)->sum('quantity');
+                    $missing = (int) $saleItems->sum('quantity') - (int) $recorded;
+                    if ($missing > 0) DeliveryItem::create(['delivery_id' => $delivery->id, 'product_id' => $productId, 'quantity' => $missing]);
+                }
+                app(\App\Services\ProjectSaleSyncService::class)->syncSerialsFromDelivery($delivery);
             }
-
-            // Find existing delivery item without serial number to update
-            $deliveryItem = DeliveryItem::where('delivery_id', $this->delivery->id)
-                ->where('product_id', $product->id)
-                ->whereNull('serial_number')
-                ->first();
-
-            if ($deliveryItem) {
-                // Update existing item that has no serial number yet
-                $deliveryItem->update(['serial_number' => $serialNumber]);
-                $this->importedCount++;
-            } else {
-                // Create new delivery item for this serial number
-                DeliveryItem::create([
-                    'delivery_id' => $this->delivery->id,
-                    'product_id' => $product->id,
-                    'quantity' => 1,
-                    'serial_number' => $serialNumber,
-                ]);
-                $this->importedCount++;
-            }
-        }
-
-        Log::info("DeliverySerialImport: Imported {$this->importedCount} serial numbers for delivery #{$this->delivery->id}");
+        });
     }
 
-    /**
-     * Get import errors
-     */
-    public function getErrors(): array
-    {
-        return $this->errors;
-    }
-
-    /**
-     * Get count of imported serial numbers
-     */
-    public function getImportedCount(): int
-    {
-        return $this->importedCount;
-    }
+    public function getErrors(): array { return $this->errors; }
+    public function getImportedCount(): int { return $this->importedCount; }
 }

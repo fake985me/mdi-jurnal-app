@@ -1,7 +1,7 @@
 <template>
   <div class="space-y-6">
     <!-- Header -->
-    <div class="flex justify-between items-center">
+    <div class="flex flex-wrap justify-between items-center gap-3">
       <div>
         <h2 class="text-2xl font-bold bg-gradient-to-r from-amber-600 to-orange-600 bg-clip-text text-transparent">
           {{ $t('pageTitles.Suppliers') }}
@@ -174,7 +174,7 @@
           <!-- Basic Information -->
           <div class="p-4 bg-amber-50 rounded-lg">
             <h4 class="font-semibold text-gray-900 mb-3">{{ $t('ui.basicInformation') }}</h4>
-            <div class="grid grid-cols-2 gap-4">
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <label class="block text-sm font-medium text-gray-700 mb-1">{{ $t('ui.contactName') }}</label>
                 <input v-model="form.name" required class="input" :placeholder="$t('ui.contactPersonName')" />
@@ -200,7 +200,7 @@
           <!-- Contact Information -->
           <div class="p-4 bg-blue-50 rounded-lg">
             <h4 class="font-semibold text-gray-900 mb-3">{{ $t('pageTitles.CmsContact') }}</h4>
-            <div class="grid grid-cols-2 gap-4">
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <label class="block text-sm font-medium text-gray-700 mb-1">{{ $t('labels.phone') }}</label>
                 <input v-model="form.phone" class="input" :placeholder="$t('ui.primaryPhone')" />
@@ -225,7 +225,7 @@
                 <label class="block text-sm font-medium text-gray-700 mb-1">{{ $t('ui.postalCode') }}</label>
                 <input v-model="form.postal_code" class="input" :placeholder="$t('ui.postalCode2')" />
               </div>
-              <div class="col-span-2">
+              <div class="sm:col-span-2">
                 <label class="block text-sm font-medium text-gray-700 mb-1">{{ $t('labels.address') }}</label>
                 <textarea v-model="form.address" rows="2" class="input" :placeholder="$t('ui.fullAddress')"></textarea>
               </div>
@@ -235,7 +235,7 @@
           <!-- Bank Information -->
           <div class="p-4 bg-indigo-50 rounded-lg">
             <h4 class="font-semibold text-gray-900 mb-3">{{ $t('ui.bankInformation') }}</h4>
-            <div class="grid grid-cols-3 gap-4">
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div>
                 <label class="block text-sm font-medium text-gray-700 mb-1">{{ $t('ui.bankName2') }}</label>
                 <input v-model="form.bank_name" class="input" :placeholder="$t('ui.bcaMandiriEtc')" />
@@ -252,8 +252,8 @@
           </div>
 
           <!-- Notes & Status -->
-          <div class="grid grid-cols-2 gap-4">
-            <div class="col-span-2">
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div class="sm:col-span-2">
               <label class="block text-sm font-medium text-gray-700 mb-1">{{ $t('projectInvestment.progress.notes') }}</label>
               <textarea v-model="form.notes" rows="2" class="input" :placeholder="$t('ui.additionalNotes')"></textarea>
             </div>
@@ -292,7 +292,7 @@
           </button>
         </div>
 
-        <div class="grid grid-cols-2 gap-4 mb-6">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-6">
           <div class="p-3 bg-gray-50 rounded-lg">
             <p class="text-xs text-gray-500 font-medium">{{ $t('ui.contactName2') }}</p>
             <p class="text-sm font-semibold text-gray-900">{{ selectedSupplier?.name || '—' }}</p>

@@ -12,6 +12,7 @@ class Sale extends Model
 
     protected $fillable = [
         'invoice_number',
+        'project_investment_id', 'sale_kind', 'project_stock_dispatched',
         'po_number',
         'customer_id',
         'customer_name',
@@ -36,6 +37,7 @@ class Sale extends Model
     ];
 
     protected $casts = [
+        'project_stock_dispatched' => 'boolean',
         'total_amount' => 'decimal:2',
         'subtotal' => 'decimal:2',
         'tax_rate' => 'decimal:2',
@@ -52,6 +54,8 @@ class Sale extends Model
     {
         return $this->belongsTo(User::class);
     }
+
+    public function project() { return $this->belongsTo(ProjectInvestment::class, 'project_investment_id'); }
 
     /**
      * Get the customer

@@ -26,20 +26,22 @@
         ❮
       </button>
 
-      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 item mx-auto max-w-7xl px-6 lg:px-16">
-        <div v-for="(product, i) in pagedDesktop[desktopIndex]" :key="i" style="height: 420px;" class="relative bg-white rounded-lg shadow-lg hover:shadow-xl transition-all duration-300 overflow-hidden border border-gray-100 transform hover:-translate-y-1">
+      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 item mx-auto max-w-7xl px-6 lg:px-16 w-full">
+        <div v-for="(product, i) in pagedDesktop[desktopIndex]" :key="i" class="relative min-h-[400px] bg-white rounded-lg shadow-lg hover:shadow-xl transition-all duration-300 overflow-hidden border border-gray-100 transform hover:-translate-y-1">
           <RouterLink :to=" 
-              { name: 'product-detail', params: { slug: product.slug || product.id }, query: { ...(activeTab ? { category: activeTab } : {}), ...(activeSubTab ? { sub: activeSubTab } : {})} }" class="block flex-1 flex-col justify-between">
-            <!-- Default logo (kiri) -->
-            <img :src="defaultLogo" alt="default logo" class="flex w-full h-8 top-0 left-0 ml-2"/>
+              { name: 'product-detail', params: { slug: product.slug || product.id }, query: { ...(activeTab ? { category: activeTab } : {}), ...(activeSubTab ? { sub: activeSubTab } : {})} }" class="flex flex-col h-full">
+            <div class="flex items-center justify-between px-3 pt-2 pb-1">
+              <!-- Default logo (kiri) -->
+              <img :src="defaultLogo" alt="default logo" class="h-7 w-auto object-contain"/>
 
-            <!-- Brand logo dinamis (kanan) -->
-            <img v-if="getBrandLogo(product.brand)" :src="getBrandLogo(product.brand)" :alt="product.brand" class="absolute w-full h-8 top-0 right-0 mr-3"/>
+              <!-- Brand logo dinamis (kanan) -->
+              <img v-if="getBrandLogo(product.brand)" :src="getBrandLogo(product.brand)" :alt="product.brand" class="h-7 w-auto object-contain"/>
+            </div>
 
-            <div class="aspect-w-16 aspect-h-16 bg-linear-to-br from-primary-50 to-primary-100">
-              <div class="w-50 h-48 flex object-contain justify-center items-center mx-auto p-4">
+            <div class="bg-linear-to-br from-primary-50 to-primary-100">
+              <div class="w-44 h-44 flex object-contain justify-center items-center mx-auto p-4">
                 <div class="w-full h-full bg-primary-200 rounded-full flex items-center justify-center">
-                  <img :src="product.image" alt="" class="w-64 h-32 object-contain mb-2 mx-auto"/>
+                  <img :src="product.image" alt="" class="w-36 h-28 object-contain mx-auto"/>
                 </div>
               </div>
             </div>
@@ -69,22 +71,24 @@
     </div>
 
     <!-- Mobile (1 per page + navigation) -->
-    <div class="md:hidden text-center relative mt-4">
-      <div v-if="pagedMobile.length" class="mx-auto w-70 min-h-32.5 flex flex-col items-center relative">
-        <div class="relative w-75 h-112.5 bg-white rounded-lg shadow-lg hover:shadow-xl transition-all duration-300 overflow-hidden border border-gray-100 transform hover:-translate-y-1">
+    <div class="md:hidden text-center relative mt-4 px-2">
+      <div v-if="pagedMobile.length" class="mx-auto w-full max-w-xs flex flex-col items-center relative">
+        <div class="relative w-full min-h-[380px] bg-white rounded-lg shadow-lg hover:shadow-xl transition-all duration-300 overflow-hidden border border-gray-100">
           <RouterLink :to="{ name: 'product-detail',
             params: { slug: pagedMobile[mobileIndex].slug || pagedMobile[mobileIndex].id },
             query: { ...(activeTab ? { category: activeTab } : {}), ...(activeSubTab ? { sub: activeSubTab } : {})}}">
-            <!-- Default logo (kiri) -->
-            <img :src="defaultLogo" alt="default logo" class="flex w-full h-10 mt-1 left-0 ml-2"/>
+            <div class="flex items-center justify-between px-3 pt-2 pb-1">
+              <!-- Default logo (kiri) -->
+              <img :src="defaultLogo" alt="default logo" class="h-8 w-auto object-contain"/>
 
-            <!-- Brand logo dinamis (kanan) -->
-            <img v-if="getBrandLogo(pagedMobile[mobileIndex].brand)" :src="getBrandLogo(pagedMobile[mobileIndex].brand)" :alt="pagedMobile[mobileIndex].brand" class="absolute w-full h-10 top-0 right-0 mr-3" />
+              <!-- Brand logo dinamis (kanan) -->
+              <img v-if="getBrandLogo(pagedMobile[mobileIndex].brand)" :src="getBrandLogo(pagedMobile[mobileIndex].brand)" :alt="pagedMobile[mobileIndex].brand" class="h-8 w-auto object-contain" />
+            </div>
 
-            <div class="aspect-w-92 aspect-h-24 bg-linear-to-br from-primary-50 to-primary-100">
-              <div class="w-full h-48 flex object-contain justify-center items-center mx-auto p-4">
-                <div class="w-[62] h-[80%] bg-primary-200 rounded-full flex items-center justify-center">
-                  <img :src="pagedMobile[mobileIndex].image" alt="" class="w-42 h-auto object-contain mb-2 mx-auto"/>
+            <div class="bg-linear-to-br from-primary-50 to-primary-100">
+              <div class="w-full h-44 flex justify-center items-center mx-auto p-4">
+                <div class="w-36 h-36 bg-primary-200 rounded-full flex items-center justify-center">
+                  <img :src="pagedMobile[mobileIndex].image" alt="" class="w-28 h-28 object-contain mx-auto"/>
                 </div>
               </div>
             </div>

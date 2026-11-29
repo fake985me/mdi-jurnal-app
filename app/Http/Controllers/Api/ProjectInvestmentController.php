@@ -17,8 +17,22 @@ class ProjectInvestmentController extends Controller
     public function __construct(private StockSyncService $stockService) {}
     public function index(Request $request)
     {
+        $request->validate([
+            'type' => 'nullable|in:invest,installation,maintenance_service,design_build',
+            'search' => 'nullable|string|max:255',
+            'status' => 'nullable|in:pending,approved,active,completed,cancelled',
+            'page' => 'sometimes|integer|min:1',
+            'per_page' => 'sometimes|integer|min:1|max:1000',
+        ]);
         try {
-            $query = ProjectInvestment::with(['items.product', 'user', 'approver', 'warehouse', 'contract']);
+            $query = ProjectInvestment::with(['items.product', 'materials', 'user', 'approver', 'warehouse', 'contract']);
+
+            if ($request->filled('type')) {
+                $types = in_array($request->type, ['installation', 'design_build'], true)
+                    ? [ProjectInvestment::TYPE_INSTALLATION, ProjectInvestment::TYPE_DESIGN_BUILD]
+                    : [$request->type];
+                $query->whereIn('type', $types);
+            }
 
             if ($request->has('status') && !empty($request->status)) {
                 $query->where('status', $request->status);
@@ -33,107 +47,35 @@ class ProjectInvestmentController extends Controller
                 });
             }
 
-            $projects = $query->orderBy('created_at', 'desc')
+            $projects = $query->orderBy('created_at', 'desc')->orderBy('id', 'desc')
                 ->paginate($request->per_page ?? 15);
+            $projects->through(fn ($project) => app(\App\Services\InstallationReportService::class)->projectData($project));
 
             return response()->json($projects);
         } catch (\Exception $e) {
             \Log::error('Project Investment API Error: ' . $e->getMessage());
-            return response()->json(['message' => 'Error loading projects', 'error' => $e->getMessage()], 500);
+            return response()->json(['message' => 'Error loading projects'], 500);
         }
     }
 
-    public function store(Request $request)
+    public function store(\App\Http\Requests\StoreProjectRequest $request, \App\Services\ProjectCreationService $service)
+    {
+        $project = $service->create($request->validated(), (int) $request->user()->id);
+        return response()->json($project, 201);
+    }
+
+    public function updateTax(Request $request, $id, \App\Services\ProjectSaleSyncService $syncService)
     {
         $validated = $request->validate([
-            'type' => 'nullable|in:invest,design_build',
-            'project_name' => 'required|string|max:255',
-            'client_name' => 'required|string|max:255',
-            'client_contact' => 'nullable|string',
-            'project_location' => 'nullable|string|max:500',
-            'pic_name' => 'nullable|string|max:255',
-            'pic_phone' => 'nullable|string|max:50',
-            'description' => 'nullable|string',
-            'scope_of_work' => 'nullable|string',
-            'start_date' => 'required|date',
-            'expected_end_date' => 'nullable|date|after_or_equal:start_date',
-            'duration_days' => 'nullable|integer|min:1',
-            'po_number' => 'nullable|string|max:100',
-            'po_value' => 'nullable|numeric|min:0',
-            'po_date' => 'nullable|date',
-            'items' => 'array',
-            'items.*.product_id' => 'required|exists:products,id',
-            'items.*.quantity' => 'required|integer|min:1',
-            'items.*.unit_price' => 'required|numeric|min:0',
+            'tax_type' => ['nullable', 'string', 'max:50', \Illuminate\Validation\Rule::exists('tax_rates', 'code')->where('is_active', true)],
         ]);
-
-        DB::beginTransaction();
-        try {
-            $projectCode = 'PRJ-' . date('Ymd') . '-' . str_pad(ProjectInvestment::whereDate('created_at', today())->count() + 1, 4, '0', STR_PAD_LEFT);
-
-            $project = ProjectInvestment::create([
-                'project_code' => $projectCode,
-                'type' => $validated['type'] ?? ProjectInvestment::TYPE_INVEST,
-                'po_number' => $validated['po_number'] ?? null,
-                'po_value' => $validated['po_value'] ?? 0,
-                'po_date' => $validated['po_date'] ?? null,
-                'project_name' => $validated['project_name'],
-                'client_name' => $validated['client_name'],
-                'client_contact' => $validated['client_contact'] ?? null,
-                'project_location' => $validated['project_location'] ?? null,
-                'pic_name' => $validated['pic_name'] ?? null,
-                'pic_phone' => $validated['pic_phone'] ?? null,
-                'description' => $validated['description'] ?? null,
-                'scope_of_work' => $validated['scope_of_work'] ?? null,
-                'start_date' => $validated['start_date'],
-                'expected_end_date' => $validated['expected_end_date'] ?? null,
-                'duration_days' => $validated['duration_days'] ?? null,
-                'status' => 'pending',
-                'delivery_progress' => 0,
-                'installation_progress' => 0,
-                'user_id' => auth()->id(),
-            ]);
-
-            // Auto-create dedicated warehouse for this project
-            $warehouseCode = 'WH-PRJ-' . str_pad(Warehouse::count() + 1, 3, '0', STR_PAD_LEFT);
-            $projectWarehouse = Warehouse::create([
-                'code' => $warehouseCode,
-                'name' => "Warehouse - {$validated['project_name']}",
-                'address' => $validated['project_location'] ?? null,
-                'description' => "Auto-created for project {$projectCode}",
-                'is_active' => true,
-                'is_default' => false,
-            ]);
-
-            $project->update(['warehouse_id' => $projectWarehouse->id]);
-
-            // Add items (stock not deducted yet - pending approval)
-            if (!empty($validated['items'])) {
-                foreach ($validated['items'] as $item) {
-                    ProjectInvestmentItem::create([
-                        'project_investment_id' => $project->id,
-                        'product_id' => $item['product_id'],
-                        'quantity' => $item['quantity'],
-                        'unit_price' => $item['unit_price'],
-                        'total_price' => $item['quantity'] * $item['unit_price'],
-                        'stock_deducted' => false,
-                    ]);
-                }
-                $project->calculateTotalValue();
-            }
-
-            DB::commit();
-            return response()->json($project->load(['items.product', 'user', 'warehouse']), 201);
-        } catch (\Exception $e) {
-            DB::rollBack();
-            return response()->json(['message' => $e->getMessage()], 422);
-        }
+        $syncService->updateTax((int) $id, $validated['tax_type'] ?? null, (int) $request->user()->id);
+        return $this->show($id);
     }
-
-
     public function show($id)
     {
         $project = ProjectInvestment::with([
+            'customer', 'salesPerson',
             'items.product',
             'items.transfers',
             'materials',
@@ -144,11 +86,21 @@ class ProjectInvestmentController extends Controller
             'warehouse',
             'contract',
         ])->findOrFail($id);
-        $project->setAttribute('legacy_transfers', \App\Models\StockTransfer::with('product')
+        if (\Illuminate\Support\Facades\Schema::hasColumn('sales', 'project_investment_id')) {
+            $project->load('sale.items');
+            if (\Illuminate\Support\Facades\Schema::hasTable('deliveries') && \Illuminate\Support\Facades\Schema::hasTable('delivery_items')) {
+                $project->load('sale.delivery.items');
+                if ($project->sale?->delivery && $project->items->contains(fn ($item) => empty($item->serial_numbers))) {
+                    DB::transaction(fn () => app(\App\Services\ProjectSaleSyncService::class)->syncSerialsFromDelivery($project->sale->delivery));
+                    $project->load('items.product');
+                }
+            }
+        }
+        $project->setAttribute('legacy_transfers', !$project->warehouse_id ? collect() : \App\Models\StockTransfer::with('product')
             ->whereNull('project_investment_item_id')->where(function ($q) use ($project) {
                 $q->where('to_warehouse_id', $project->warehouse_id)->orWhere('from_warehouse_id', $project->warehouse_id);
             })->get());
-        return response()->json($project);
+        return response()->json(app(\App\Services\InstallationReportService::class)->projectData($project));
     }
 
     public function update(Request $request, $id)
@@ -180,23 +132,29 @@ class ProjectInvestmentController extends Controller
      */
     public function updateProgress(Request $request, $id)
     {
-        $project = ProjectInvestment::findOrFail($id);
-
         $validated = $request->validate([
-            'delivery_progress' => 'nullable|integer|min:0|max:100',
-            'installation_progress' => 'nullable|integer|min:0|max:100',
+            'delivery_progress' => 'nullable|numeric|min:0|max:100',
+            'installation_progress' => 'nullable|numeric|min:0|max:100',
             'notes' => 'nullable|string',
         ]);
-
-        if (isset($validated['delivery_progress'])) {
-            $project->updateProgress('delivery_progress', $validated['delivery_progress'], $validated['notes'] ?? null);
-        }
-
-        if (isset($validated['installation_progress'])) {
-            $project->updateProgress('installation_progress', $validated['installation_progress'], $validated['notes'] ?? null);
-        }
-
-        return response()->json($project->load(['progressLogs.updatedBy']));
+        return DB::transaction(function () use ($id, $validated) {
+            $project = ProjectInvestment::lockForUpdate()->findOrFail($id);
+            $reports = app(\App\Services\InstallationReportService::class);
+            $data = $reports->projectData($project);
+            foreach (['delivery', 'installation'] as $stage) {
+                $field = $stage.'_progress';
+                if (!isset($validated[$field])) continue;
+                if (($data['progress_management'][$stage] ?? null) === 'installation_report') {
+                    if (abs((float) $validated[$field] - $data[$field]) > 0.001) {
+                        throw \Illuminate\Validation\ValidationException::withMessages([$field => 'Progres dihitung dari rincian RAB. Perbarui penerimaan atau volume pekerjaan pada RAB & Progres Instalasi.']);
+                    }
+                    continue;
+                }
+                if (floor($validated[$field]) != $validated[$field]) throw \Illuminate\Validation\ValidationException::withMessages([$field => 'Manual progress must be a whole percentage.']);
+                $project->updateProgress($field, $validated[$field], $validated['notes'] ?? null);
+            }
+            return response()->json($reports->projectData($project->load(['progressLogs.updatedBy'])));
+        }, 3);
     }
 
     /**
@@ -212,6 +170,7 @@ class ProjectInvestmentController extends Controller
     public function destroy($id)
     {
         $project = ProjectInvestment::findOrFail($id);
+        abort_if($project->customer_id, 422, 'Gunakan pembatalan agar riwayat customer dan penjualan project tetap tersimpan.');
         
         if ($project->items()->exists() || $project->materials()->exists() || $project->progressLogs()->exists()) {
             return response()->json(['message' => 'Proyek memiliki catatan barang/material. Gunakan pembatalan untuk mempertahankan riwayat.'], 422);
@@ -236,7 +195,7 @@ class ProjectInvestmentController extends Controller
         try {
             $project = ProjectInvestment::lockForUpdate()->findOrFail($id);
             if ($project->status !== 'pending') throw new \RuntimeException('Proyek sudah diproses.');
-            foreach ($project->items as $item) {
+            foreach (($project->customer_id && $project->type !== 'invest') || $project->type === 'maintenance_service' ? [] : $project->items as $item) {
                 if (!$item->stock_deducted && !$item->transfers()->whereIn('status', ['pending', 'in_transit', 'completed'])->exists()) {
                     app(\App\Services\ProjectStockTransferService::class)->request($item);
                 }
@@ -283,7 +242,7 @@ class ProjectInvestmentController extends Controller
                 return response()->json(['message' => 'Only approved or active projects can be completed'], 422);
             }
 
-            if ($project->items()->where('stock_deducted', false)->exists() || \App\Models\StockTransfer::whereHas('projectItem', fn ($q) => $q->where('project_investment_id', $project->id))->whereIn('status', ['pending', 'in_transit'])->exists() || $project->materials()->whereColumn('quantity_received', '<', 'quantity_planned')->exists()) {
+            if (($project->type !== 'maintenance_service' && $project->items()->where('stock_deducted', false)->exists()) || \App\Models\StockTransfer::whereHas('projectItem', fn ($q) => $q->where('project_investment_id', $project->id))->whereIn('status', ['pending', 'in_transit'])->exists() || $project->materials()->whereColumn('quantity_received', '<', 'quantity_planned')->exists()) {
                 return response()->json(['message' => 'Selesaikan pengiriman dan penerimaan seluruh barang/material sebelum menyelesaikan proyek.'], 422);
             }
             $project->update([
@@ -310,7 +269,19 @@ class ProjectInvestmentController extends Controller
         try {
             $project = ProjectInvestment::with('items')->lockForUpdate()->findOrFail($id);
             if ($project->status === 'completed') throw new \RuntimeException('Completed projects cannot be cancelled.');
-            $this->returnItemsToStock($project);
+            if ($project->customer_id && $project->type !== 'invest') {
+                $sale = $project->sale()->lockForUpdate()->firstOrFail();
+                if ($sale->payments()->where('status', 'paid')->exists() || $project->items()->where('stock_deducted', true)->exists()) {
+                    throw new \RuntimeException('Selesaikan proses retur atau pembayaran sebelum membatalkan project.');
+                }
+                if ($sale->sale_kind !== 'service') app(\App\Services\ProjectSaleStockService::class)->transition($sale, 'cancelled');
+                $sale->update(['status' => 'cancelled']);
+                $sale->delivery()->update(['status' => 'cancelled']);
+                $sale->payments()->where('status', 'unpaid')->update(['status' => 'cancelled']);
+                if ($project->type === 'maintenance_service') $this->returnItemsToStock($project);
+            } else {
+                $this->returnItemsToStock($project);
+            }
 
             $project->update(['status' => 'cancelled']);
 

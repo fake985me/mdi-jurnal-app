@@ -18,13 +18,13 @@
 
           <!-- Swipe Area -->
           <div
-            class="inner_part flex flex-col md:flex-row items-center justify-center gap-4 p-4 transition-all duration-300 relative touch-pan-x"
+            class="inner_part flex flex-col lg:flex-row items-center justify-center gap-5 p-4 sm:p-6 transition-all duration-300 relative touch-pan-x"
             ref="swipeArea" @touchstart="onTouchStart" @touchend="onTouchEnd">
             <!-- Gambar (bisa fullscreen) -->
             <label for="slideImg"
-              class="img-container block rounded-[20px] overflow-hidden shadow-lg w-full md:w-[260px] h-[260px] cursor-pointer relative"
+              class="img-container block rounded-[20px] overflow-hidden shadow-lg w-full lg:w-60 shrink-0 h-56 sm:h-64 cursor-pointer relative"
               :class="{
-                'fixed inset-0 w-screen h-screen bg-black z-50 flex items-center justify-center rounded-none':
+                'fixed inset-0 w-full h-dvh bg-black z-50 flex items-center justify-center rounded-none':
                   isExpanded,
               }">
               <img :src="cities[selected]?.image" :alt="cities[selected]?.title"
@@ -39,11 +39,11 @@
             </label>
 
             <!-- Konten: judul, deskripsi, tombol (non-fullscreen saja) -->
-            <div v-if="!isExpanded" class="content w-full md:w-[530px] transition-opacity duration-500">
-              <h2 class="text-[30px] font-bold text-[#0d0925] mb-4">
+            <div v-if="!isExpanded" class="content flex-1 min-w-0 w-full transition-opacity duration-500">
+              <h2 class="text-xl sm:text-2xl lg:text-[28px] font-bold text-[#0d0925] mb-3 leading-snug">
                 {{ cities[selected]?.title }}
               </h2>
-              <p class="text-[19px] text-[#4e4a67] mb-6 leading-[1.5em] text-justify">
+              <p class="text-sm sm:text-base lg:text-lg text-[#4e4a67] mb-2 leading-relaxed">
                 {{ cities[selected]?.description }}
               </p>
             </div>

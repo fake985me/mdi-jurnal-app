@@ -11,10 +11,14 @@ class ProjectInvestment extends Model
 
     const TYPE_INVEST = 'invest';
     const TYPE_DESIGN_BUILD = 'design_build';
+    const TYPE_INSTALLATION = 'installation';
+    const TYPE_MAINTENANCE_SERVICE = 'maintenance_service';
 
     protected $fillable = [
         'project_code',
+        'customer_id', 'sales_person_id', 'client_email', 'client_address', 'service_name', 'service_fee',
         'type',
+        'installation_weights',
         'warehouse_id',
         'po_number',
         'po_value',
@@ -41,6 +45,7 @@ class ProjectInvestment extends Model
     ];
 
     protected $casts = [
+        'installation_weights' => 'array',
         'start_date' => 'date',
         'expected_end_date' => 'date',
         'actual_end_date' => 'date',
@@ -53,7 +58,24 @@ class ProjectInvestment extends Model
         'duration_days' => 'integer',
     ];
 
-    protected $appends = ['overall_progress', 'is_on_schedule', 'days_remaining'];
+    protected $appends = ['overall_progress', 'is_on_schedule', 'days_remaining', 'item_register'];
+
+    public function getItemRegisterAttribute(): array
+    {
+        $items = $this->relationLoaded('items') ? $this->items : collect();
+        $materials = $this->relationLoaded('materials') ? $this->materials : collect();
+        return $items->map(fn ($item) => array_merge($item->toArray(), [
+            'register_key' => 'item-'.$item->id, 'source_type' => 'inventory', 'unit' => 'pcs',
+        ]))->concat($materials->map(fn ($material) => [
+            'id' => $material->id, 'register_key' => 'material-'.$material->id,
+            'source_type' => $material->is_service ? 'service' : 'material',
+            'is_service' => (bool) $material->is_service,
+            'project_material_id' => $material->id, 'product_id' => null, 'product' => null,
+            'description' => $material->name, 'unit' => $material->unit,
+            'quantity' => $material->quantity_planned, 'unit_price' => $material->unit_price, 'total_price' => $material->total_price,
+            'notes' => $material->notes, 'status' => $material->status, 'serial_numbers' => [], 'transfers' => [],
+        ]))->values()->all();
+    }
 
     protected static function boot()
     {
@@ -67,6 +89,10 @@ class ProjectInvestment extends Model
     {
         return $this->belongsTo(Warehouse::class);
     }
+
+    public function customer() { return $this->belongsTo(Customer::class); }
+    public function salesPerson() { return $this->belongsTo(SalesPerson::class); }
+    public function sale() { return $this->hasOne(Sale::class, 'project_investment_id'); }
 
     public function contract()
     {
@@ -115,6 +141,10 @@ class ProjectInvestment extends Model
 
     public function calculateTotalValue()
     {
+        if ($this->type === self::TYPE_MAINTENANCE_SERVICE && $this->customer_id) {
+            $this->update(['total_value' => $this->service_fee]);
+            return;
+        }
         $itemsTotal = $this->items()->sum('total_price');
         $materialsTotal = $this->materials()->sum('total_price');
         $this->total_value = $itemsTotal + $materialsTotal;

@@ -10,11 +10,640 @@ use Tests\TestCase;
 
 class DeliveryRequestsTest extends TestCase
 {
+    private function lendingSerialFixture(): void
+    {
+        DB::table('products')->insert(['id' => 1, 'title' => 'Router Pinjaman', 'sku' => 'LND-RTR', 'stock' => 10]);
+        DB::table('lendings')->insert(['id' => 1, 'product_id' => 1, 'quantity' => 2, 'status' => 'borrowed',
+            'lending_code' => 'LND-SERIAL-1', 'borrower_name' => 'Peminjam', 'borrower_contact' => '081234']);
+        $this->inspectionUser();
+    }
+
+    public function test_lending_serials_save_and_print_without_moving_stock_or_creating_warranties(): void
+    {
+        $this->lendingSerialFixture();
+        $this->getJson('/api/lendings/1')->assertOk()->assertJsonPath('serials_editable', true)->assertJsonPath('shipping_status', 'preparing');
+        $this->postJson('/api/lendings/1/serials', ['serial_numbers' => [' 000001 ', '000002'], 'product_numbers' => ['000-PN-1', null]])
+            ->assertOk()->assertJsonPath('serial_numbers', ['000001', '000002'])->assertJsonPath('product_numbers', ['000-PN-1', null]);
+        $this->getJson('/api/delivery-requests/lending-1/print-data')->assertOk()
+            ->assertJsonPath('totalQuantity', 2)->assertJsonPath('items.0.serial', '000001')->assertJsonPath('items.0.product_number', '000-PN-1')
+            ->assertJsonPath('items.1.serial', '000002')->assertJsonPath('items.1.product_number', null);
+        $this->getJson('/api/delivery-requests?search=000002')->assertOk()->assertJsonPath('data.0.id', 'lending-1')->assertJsonPath('total', 1);
+        $this->postJson('/api/lendings/1/serials', ['serial_numbers' => ['000002', '000001']])->assertOk()->assertJsonPath('product_numbers', [null, '000-PN-1']);
+        $this->assertSame('borrowed', DB::table('lendings')->value('status'));
+        $this->assertEquals(10, DB::table('products')->value('stock'));
+        $this->assertSame(0, DB::table('stock_transactions')->count());
+        $this->assertSame(0, DB::table('warranties')->count());
+        $this->assertSame(0, DB::table('lending_returns')->count());
+    }
+
+    public function test_lending_serial_validation_rejects_wrong_quantity_duplicates_and_viewer_writes(): void
+    {
+        $this->lendingSerialFixture();
+        foreach ([['ONE'], ['ONE', 'one'], ['ONE', ' ONE '], ['ONE', ''], ['ONE,TWO', 'THREE']] as $serials) {
+            $this->postJson('/api/lendings/1/serials', ['serial_numbers' => $serials])->assertUnprocessable();
+        }
+        $this->postJson('/api/lendings/1/serials', ['serial_numbers' => ['ONE', 'TWO'], 'product_numbers' => ['PN']])->assertUnprocessable();
+        $this->assertNull(\App\Models\Lending::find(1)->serial_numbers);
+        $this->postJson('/api/lendings/1/serials', ['serial_numbers' => ['ONE', 'TWO']])->assertOk();
+        $this->inspectionUser('viewer');
+        $this->postJson('/api/lendings/1/serials', ['serial_numbers' => ['CHANGED', 'TWO']])->assertForbidden();
+        $this->assertSame(['ONE', 'TWO'], \App\Models\Lending::find(1)->serial_numbers);
+    }
+
+    public function test_lending_serials_are_locked_after_dispatch_or_any_return(): void
+    {
+        $this->lendingSerialFixture();
+        $payload = ['serial_numbers' => ['ONE', 'TWO']];
+        $this->postJson('/api/lendings/1/serials', $payload)->assertOk();
+        DB::table('delivery_fulfillments')->insert(['request_key' => 'lending-1', 'status' => 'shipped']);
+        $this->getJson('/api/lendings/1')->assertOk()->assertJsonPath('serials_editable', false)->assertJsonPath('shipping_status', 'shipped');
+        $this->postJson('/api/lendings/1/serials', ['serial_numbers' => ['NEW', 'TWO']])->assertUnprocessable();
+        DB::table('delivery_fulfillments')->update(['status' => 'preparing']);
+        DB::table('lending_returns')->insert(['lending_id' => 1, 'quantity_returned' => 1, 'condition' => 'good']);
+        $this->getJson('/api/lendings/1')->assertOk()->assertJsonPath('serials_editable', false);
+        $this->postJson('/api/lendings/1/serials', ['serial_numbers' => ['NEW', 'TWO']])->assertUnprocessable();
+        $this->assertSame(['ONE', 'TWO'], \App\Models\Lending::find(1)->serial_numbers);
+    }
+
+    public function test_lending_excel_preserves_zeroes_optional_product_numbers_and_rejects_other_products(): void
+    {
+        $this->lendingSerialFixture();
+        $lending = \App\Models\Lending::find(1);
+        $template = new \App\Exports\LendingSerialTemplate($lending);
+        $this->assertCount(2, $template->array());
+        $this->assertSame(['sku', 'product_name', 'quantity', 'serial_number', 'product_number'], $template->headings());
+        $file = \Illuminate\Http\UploadedFile::fake()->createWithContent('lending.csv', "sku,product_name,quantity,serial_number,product_number\nLND-RTR,Router Pinjaman,1,000001,000-PN-1\nLND-RTR,Router Pinjaman,1,000002,\n");
+        $this->post('/api/lendings/1/import-serials', ['file' => $file], ['Accept' => 'application/json'])->assertOk()
+            ->assertJsonPath('lending.serial_numbers', ['000001', '000002'])->assertJsonPath('lending.product_numbers', ['000-PN-1', null]);
+        $this->get('/api/lendings/1/serial-template')->assertOk();
+        $bad = \Illuminate\Http\UploadedFile::fake()->createWithContent('other.csv', "sku,serial_number\nWRONG,OTHER-1\nWRONG,OTHER-2\n");
+        $this->post('/api/lendings/1/import-serials', ['file' => $bad], ['Accept' => 'application/json'])->assertUnprocessable();
+        $this->assertSame(['000001', '000002'], $lending->fresh()->serial_numbers);
+        $this->assertSame(0, DB::table('stock_transactions')->count());
+    }
+
+    public function test_delivery_product_number_is_nullable_free_text_and_keeps_leading_zeroes(): void
+    {
+        $delivery = $this->serialDeliveryFixture(3);
+        $export = new \App\Exports\DeliverySerialTemplate($delivery);
+        $this->assertSame('product_number', $export->headings()[6]);
+        $this->assertNotContains('mac_address', $export->headings());
+        $import = new \App\Imports\DeliverySerialImport($delivery);
+        $import->array([
+            ['sku' => 'RTR', 'serial_number' => 'SN-1', 'product_number' => '0000123'],
+            ['sku' => 'RTR', 'serial_number' => 'SN-2', 'product_number' => ''],
+            ['sku' => 'RTR', 'serial_number' => 'SN-3', 'product_number' => 'Part No. 01/A'],
+        ]);
+        $this->assertSame([], $import->getErrors());
+        $this->assertSame(['0000123', null, 'Part No. 01/A'], DB::table('delivery_items')->orderBy('serial_number')->pluck('product_number')->all());
+        $this->assertSame(['0000123', null, 'Part No. 01/A'], array_column(app(\App\Services\DeliveryNoteService::class)->data('sale-1')['items'], 'product_number'));
+        $reimport = new \App\Imports\DeliverySerialImport($delivery);
+        $reimport->array([['sku' => 'RTR', 'serial_number' => 'SN-1'], ['sku' => 'RTR', 'serial_number' => 'SN-2', 'product_number' => '0']]);
+        $this->assertSame([], $reimport->getErrors());
+        $this->assertSame('0000123', DB::table('delivery_items')->where('serial_number', 'SN-1')->value('product_number'));
+        $this->assertSame('0', DB::table('delivery_items')->where('serial_number', 'SN-2')->value('product_number'));
+        (new \App\Imports\DeliverySerialImport($delivery))->array([['sku' => 'RTR', 'serial_number' => 'SN-1', 'product_number' => '   ']]);
+        $this->assertNull(DB::table('delivery_items')->where('serial_number', 'SN-1')->value('product_number'));
+        $this->assertEquals(3, DB::table('delivery_items')->sum('quantity'));
+    }
+
+    public function test_rma_product_numbers_follow_serial_pairs_and_blank_values_remain_null(): void
+    {
+        $this->bulkInspectionFixture(); $this->inspectionUser();
+        $this->postJson('/api/rmas/2/inspect', ['result' => 'replace', 'condition' => 'Rusak total'])->assertOk();
+        $shipment = \App\Models\RMAShipment::firstOrFail();
+        $import = new \App\Imports\RMAReplacementSerialImport($shipment);
+        $badRow = ['sku' => 'RTR', 'damaged_serial_number' => 'OLD-2', 'damage_notes' => 'Rusak', 'serial_number' => 'NEW-2', 'product_number' => str_repeat('A', 256)];
+        try {
+            $import->array([$badRow, [...$badRow, 'damaged_serial_number' => 'OLD-3', 'serial_number' => 'NEW-3', 'product_number' => null]]);
+            $this->fail('Oversized product numbers must be rejected');
+        } catch (\RuntimeException $error) {
+            $this->assertSame(['OLD-1', 'OLD-2', 'OLD-3', 'OLD-4'], DB::table('warranties')->orderBy('id')->pluck('serial_number')->all());
+        }
+        $rows = [
+            ['sku' => 'RTR', 'product_name' => 'Router', 'damaged_serial_number' => 'OLD-3', 'damage_notes' => 'Rusak', 'serial_number' => 'NEW-3', 'product_number' => null],
+            ['sku' => 'RTR', 'product_name' => 'Router', 'damaged_serial_number' => 'OLD-2', 'damage_notes' => 'Rusak', 'serial_number' => 'NEW-2', 'product_number' => '000099'],
+        ];
+        $headers = array_keys($rows[0]);
+        $sheet = new \PhpOffice\PhpSpreadsheet\Spreadsheet();
+        $sheet->getActiveSheet()->fromArray([$headers, ...array_map('array_values', $rows)]);
+        $sheet->getActiveSheet()->setCellValueExplicit('G3', '000099', \PhpOffice\PhpSpreadsheet\Cell\DataType::TYPE_STRING);
+        $path = tempnam(sys_get_temp_dir(), 'rma-products-');
+        try {
+            (new \PhpOffice\PhpSpreadsheet\Writer\Xlsx($sheet))->save($path);
+            \Maatwebsite\Excel\Facades\Excel::import($import, $path, null, \Maatwebsite\Excel\Excel::XLSX);
+        } finally { @unlink($path); }
+        $this->assertSame(['NEW-2', 'NEW-3'], $shipment->fresh()->serial_numbers);
+        $this->assertSame(['000099', null], $shipment->fresh()->product_numbers);
+        $this->assertSame('000099', DB::table('delivery_items')->where('serial_number', 'NEW-2')->value('product_number'));
+        $this->assertNull(DB::table('delivery_items')->where('serial_number', 'NEW-3')->value('product_number'));
+        $template = new \App\Exports\RMAReplacementSerialTemplate($shipment->fresh());
+        $this->assertSame('product_number', $template->headings()[6]);
+        $this->assertSame('000099', $template->array()[0][6]);
+        $this->assertSame('', $template->array()[1][6]);
+        $this->assertSame(['000099', null], array_column(app(\App\Services\DeliveryNoteService::class)->data('rma-'.$shipment->id)['items'], 'product_number'));
+        $this->postJson('/api/rma-shipments/'.$shipment->id.'/serials', ['damaged_serial_numbers' => ['OLD-2', 'OLD-3'],
+            'damage_notes' => 'Rusak', 'serial_numbers' => ['NEW-2', 'NEW-3'], 'product_numbers' => [null, '0']])
+            ->assertOk()->assertJsonPath('shipment.product_numbers', [null, '0']);
+    }
+
+    public function test_group_excel_product_numbers_round_trip_by_claim_and_can_be_cleared(): void
+    {
+        $this->rmaGroupFixture();
+        $template = new \App\Exports\RMAGroupSerialTemplate(1);
+        $this->assertSame('product_number', $template->headings()[7]);
+        $rows = array_map(fn ($row) => array_combine($template->headings(), $row), $template->array());
+        foreach ($rows as &$row) {
+            if ($row['rma_code'] === 'RMA-BULK-2') $row['serial_number'] = str_replace('OLD-', 'NEW-', $row['damaged_serial_number']);
+            $row['product_number'] = $row['damaged_serial_number'] === 'OLD-3' ? '' : '000-PN-'.$row['damaged_serial_number'];
+        }
+        unset($row);
+        $import = new \App\Imports\RMAGroupSerialImport(1);
+        $import->array(array_reverse($rows));
+        $this->assertSame(['000-PN-OLD-2', null], \App\Models\RMAShipment::find(2)->product_numbers);
+        $this->assertSame(['000-PN-OLD-1', '000-PN-OLD-2', null, '000-PN-OLD-4'], array_column(app(\App\Services\DeliveryNoteService::class)->data('rmagroup-1')['items'], 'product_number'));
+        $withoutNumberColumn = array_map(fn ($row) => collect($row)->except('product_number')->all(), $rows);
+        $import->array($withoutNumberColumn);
+        $this->assertSame(['000-PN-OLD-2', null], \App\Models\RMAShipment::find(2)->product_numbers);
+        $import->array(array_map(fn ($row) => [...$row, 'product_number' => ''], $rows));
+        $this->assertSame([null, null], \App\Models\RMAShipment::find(2)->product_numbers);
+        $this->assertSame(0, DB::table('delivery_items')->whereNotNull('product_number')->count());
+        $this->assertSame(0, DB::table('stock_transactions')->count());
+    }
+
+    private function rmaGroupFixture(): array
+    {
+        $this->bulkInspectionFixture();
+        $this->inspectionUser();
+        DB::table('rmas')->update(['customer_name' => 'Customer', 'customer_contact' => '081234']);
+        $this->postJson('/api/rmas/batch-inspection', ['items' => [
+            ['id' => 1, 'result' => 'normal', 'condition' => 'Port sudah diperbaiki'],
+            ['id' => 2, 'result' => 'replace', 'condition' => 'Rusak total'],
+            ['id' => 3, 'result' => 'normal', 'condition' => 'Adaptor sudah diperbaiki'],
+        ]])->assertOk();
+        $response = $this->postJson('/api/rma-shipment-groups', ['shipment_ids' => [1, 2, 3]])->assertCreated();
+        return $response->json();
+    }
+
+    private function rmaGroupSerialItems(): array
+    {
+        return [
+            ['id' => 1, 'damaged_serial_numbers' => ['OLD-1'], 'damage_notes' => 'Port LAN rusak'],
+            ['id' => 2, 'damaged_serial_numbers' => ['OLD-2', 'OLD-3'], 'damage_notes' => 'Tidak menyala', 'serial_numbers' => ['NEW-2', 'NEW-3']],
+            ['id' => 3, 'damaged_serial_numbers' => ['OLD-4'], 'damage_notes' => 'Adaptor rusak'],
+        ];
+    }
+
+    public function test_rma_group_is_one_delivery_record_and_one_note_with_all_claims(): void
+    {
+        $group = $this->rmaGroupFixture();
+        $this->assertSame(4, $group['quantity']);
+        $this->getJson('/api/rma-shipment-groups/1')->assertOk()->assertJsonCount(3, 'shipments');
+        $list = $this->getJson('/api/delivery-requests')->assertOk();
+        $this->assertEqualsCanonicalizing(['rmagroup-1', 'sale-1'], array_column($list->json('data'), 'id'));
+        $this->postJson('/api/rma-shipment-groups/1/serials', ['items' => $this->rmaGroupSerialItems(), 'courier' => 'JNE', 'tracking_number' => 'ONE-PARCEL', 'notes' => 'Satu paket untuk tiga klaim'])->assertOk();
+        $note = $this->getJson('/api/delivery-requests/rmagroup-1/print-data')->assertOk()
+            ->assertJsonPath('totalQuantity', 4)->assertJsonPath('number', 'DN-RMA-GRP-000001')
+            ->assertJsonPath('tracking', 'ONE-PARCEL')->assertJsonPath('notes', 'Satu paket untuk tiga klaim');
+        $this->assertSame(['OLD-1', 'OLD-2', 'OLD-3', 'OLD-4'], $note->json('damagedSerials'));
+        $this->assertStringContainsString('RMA-BULK-2', $note->json('damageNotes'));
+        $this->assertSame(0, DB::table('stock_transactions')->count());
+    }
+
+    public function test_group_dispatch_rolls_back_all_members_then_moves_replacement_stock_only_once(): void
+    {
+        $this->rmaGroupFixture();
+        $stock = \Mockery::mock(\App\Services\StockSyncService::class);
+        $stock->shouldReceive('deductStock')->once()->with(1, 2, 'rma_shipment', 2, \Mockery::type('string'))->andReturnUsing(function () {
+            DB::table('stock_transactions')->insert(['transaction_type' => 'out', 'reference_type' => 'rma_shipment', 'reference_id' => 2, 'product_id' => 1, 'quantity' => 2]);
+            return true;
+        });
+        $this->app->instance(\App\Services\StockSyncService::class, $stock);
+        $url = '/api/delivery-requests/rmagroup-1/status';
+        $this->putJson($url, ['status' => 'shipped'])->assertUnprocessable();
+        $this->assertSame(3, DB::table('rma_shipments')->where('status', 'pending')->count());
+        $this->assertSame(0, DB::table('stock_transactions')->count());
+        $this->postJson('/api/rma-shipment-groups/1/serials', ['items' => $this->rmaGroupSerialItems()])->assertOk();
+        foreach (['shipped', 'shipped', 'in_transit', 'delivered'] as $status) {
+            $this->putJson($url, ['status' => $status, 'tracking_number' => 'ONE-PARCEL', 'courier' => 'JNE'])->assertOk();
+        }
+        $this->assertSame(3, DB::table('rma_shipments')->where('status', 'delivered')->where('tracking_number', 'ONE-PARCEL')->count());
+        $this->assertSame(3, DB::table('rmas')->where('status', 'completed')->count());
+        $this->assertSame(1, DB::table('stock_transactions')->count());
+        $list = $this->getJson('/api/delivery-requests')->assertOk();
+        $this->assertEqualsCanonicalizing(['rmagroup-1', 'sale-1'], array_column($list->json('data'), 'id'));
+    }
+
+    public function test_group_serial_save_is_atomic_and_prevents_duplicate_replacement_serials(): void
+    {
+        $this->rmaGroupFixture();
+        $items = $this->rmaGroupSerialItems();
+        $items[2]['damaged_serial_numbers'] = ['WRONG'];
+        $this->postJson('/api/rma-shipment-groups/1/serials', ['items' => $items])->assertUnprocessable()->assertJsonValidationErrors('items.2');
+        $this->assertSame(['OLD-1', 'OLD-2', 'OLD-3', 'OLD-4'], DB::table('warranties')->orderBy('id')->pluck('serial_number')->all());
+        $this->assertSame(0, DB::table('returned_items')->count());
+        $items = $this->rmaGroupSerialItems(); $items[1]['serial_numbers'] = ['DUPLICATE', 'duplicate'];
+        $this->postJson('/api/rma-shipment-groups/1/serials', ['items' => $items])->assertUnprocessable();
+        $this->postJson('/api/rma-shipment-groups/1/serials', ['items' => array_slice($items, 0, 2)])->assertUnprocessable();
+        $this->assertSame(0, DB::table('stock_transactions')->count());
+    }
+
+    public function test_group_excel_keeps_rma_identity_and_supports_mixed_repairs_and_replacements(): void
+    {
+        $this->rmaGroupFixture();
+        $export = new \App\Exports\RMAGroupSerialTemplate(1);
+        $rows = $export->array();
+        $this->assertCount(4, $rows);
+        $this->assertSame('RMA-BULK-1', $rows[0][0]);
+        foreach ($rows as &$row) {
+            if ($row[0] === 'RMA-BULK-2') $row[6] = str_replace('OLD-', 'NEW-', $row[4]);
+        }
+        unset($row);
+        $import = new \App\Imports\RMAGroupSerialImport(1);
+        $import->array(array_reverse(array_map(fn ($row) => array_combine($export->headings(), $row), $rows)));
+        $this->assertSame(['OLD-1', 'NEW-2', 'NEW-3', 'OLD-4'], DB::table('warranties')->orderBy('id')->pluck('serial_number')->all());
+        $this->get('/api/rma-shipment-groups/1/serial-template')->assertOk();
+        $this->inspectionUser('viewer');
+        $this->postJson('/api/rma-shipment-groups/1/serials', ['items' => $this->rmaGroupSerialItems()])->assertForbidden();
+    }
+
+    public function test_grouping_rejects_different_recipients_and_blocks_individual_dispatch(): void
+    {
+        $this->rmaGroupFixture();
+        $this->postJson('/api/rma-shipment-groups', ['shipment_ids' => [1, 2]])->assertUnprocessable();
+        $this->postJson('/api/rma-shipments/1/ship', ['courier' => 'JNE', 'tracking_number' => 'BYPASS'])->assertUnprocessable();
+        $this->putJson('/api/delivery-requests/rma-1/status', ['status' => 'shipped'])->assertUnprocessable();
+        $this->postJson('/api/rma-shipments/1/mark-delivered')->assertUnprocessable();
+        DB::table('rma_shipments')->update(['shipment_group_id' => null]);
+        DB::table('rma_shipments')->where('id', 3)->update(['recipient_address' => 'Bandung']);
+        $this->postJson('/api/rma-shipment-groups', ['shipment_ids' => [1, 2, 3]])->assertUnprocessable();
+        $this->assertSame(0, DB::table('rma_shipments')->whereNotNull('shipment_group_id')->count());
+        $this->inspectionUser('viewer');
+        $this->postJson('/api/rma-shipment-groups', ['shipment_ids' => [1, 2]])->assertForbidden();
+        $this->assertSame(0, DB::table('stock_transactions')->count());
+    }
+
+    public function test_delivery_list_explains_pending_rmas_and_lists_shipments_after_inspection(): void
+    {
+        $items = $this->bulkInspectionFixture();
+        $this->inspectionUser();
+        $before = $this->getJson('/api/delivery-requests')->assertOk()
+            ->assertJsonPath('pending_rma_inspections.total', 3)
+            ->assertJsonPath('pending_rma_inspections.ids', [1, 2, 3]);
+        $this->assertSame(['sale-1'], array_column($before->json('data'), 'id'));
+        $this->assertSame(0, DB::table('rma_shipments')->count());
+        $this->postJson('/api/rmas/batch-inspection', ['items' => array_map(fn ($item) => collect($item)->except('replacement_serial_numbers')->all(), $items)])->assertOk();
+        $after = $this->getJson('/api/delivery-requests')->assertOk()
+            ->assertJsonPath('pending_rma_inspections.total', 1)
+            ->assertJsonPath('pending_rma_inspections.ids', [3]);
+        $ids = array_column($after->json('data'), 'id');
+        $this->assertContains('rma-1', $ids);
+        $this->assertContains('rma-2', $ids);
+        $this->assertSame(0, DB::table('stock_transactions')->count());
+    }
+
+    public function test_replacement_serials_can_be_deferred_until_shipping_but_dispatch_requires_them(): void
+    {
+        $this->bulkInspectionFixture();
+        $this->inspectionUser();
+        $this->postJson('/api/rmas/1/inspect', ['result' => 'replace', 'condition' => 'Tidak menyala'])->assertOk()
+            ->assertJsonPath('shipment.damaged_serial_numbers', ['OLD-1'])->assertJsonPath('shipment.damage_notes', 'Tidak menyala');
+        $shipment = \App\Models\RMAShipment::firstOrFail();
+        $stock = \Mockery::mock(\App\Services\StockSyncService::class);
+        $stock->shouldReceive('deductStock')->once()->andReturn(true);
+        $this->app->instance(\App\Services\StockSyncService::class, $stock);
+        $this->postJson('/api/rma-shipments/'.$shipment->id.'/ship', ['tracking_number' => 'RMA-TRACK', 'courier' => 'JNE'])->assertUnprocessable();
+        $this->assertSame('pending', $shipment->fresh()->status);
+        $this->assertSame('OLD-1', DB::table('warranties')->orderBy('id')->value('serial_number'));
+        $this->postJson('/api/rma-shipments/'.$shipment->id.'/serials', [
+            'damaged_serial_numbers' => ['OLD-1'], 'damage_notes' => 'Adaptor rusak, tidak menyala', 'serial_numbers' => ['NEW-1'],
+        ])->assertOk()->assertJsonPath('shipment.serial_numbers', ['NEW-1'])->assertJsonPath('shipment.damaged_serial_numbers', ['OLD-1']);
+        $this->assertSame('NEW-1', DB::table('warranties')->orderBy('id')->value('serial_number'));
+        $this->getJson('/api/warranties?search=NEW-1')->assertOk()->assertJsonPath('data.0.serial_number', 'NEW-1');
+        $this->getJson('/api/warranties?search=OLD-1')->assertOk()->assertJsonCount(0, 'data');
+        $this->postJson('/api/rma-shipments/'.$shipment->id.'/ship', ['tracking_number' => 'RMA-TRACK', 'courier' => 'JNE'])->assertOk();
+        $this->postJson('/api/rma-shipments/'.$shipment->id.'/serials', [
+            'damaged_serial_numbers' => ['OLD-1'], 'damage_notes' => 'Edit sesudah dikirim', 'serial_numbers' => ['NEW-9'],
+        ])->assertUnprocessable();
+        $note = app(\App\Services\DeliveryNoteService::class)->data('rma-'.$shipment->id);
+        $this->assertSame(['OLD-1'], $note['damagedSerials']);
+        $this->assertSame('Adaptor rusak, tidak menyala', $note['damageNotes']);
+        $this->assertSame('NEW-1', $note['items'][0]['serial']);
+    }
+
+    public function test_repair_requires_original_serial_and_damage_notes_and_never_deducts_replacement_stock(): void
+    {
+        $this->bulkInspectionFixture();
+        $this->inspectionUser();
+        $this->postJson('/api/rmas/1/inspect', ['result' => 'normal', 'condition' => 'Sudah diperbaiki'])->assertOk();
+        $shipment = \App\Models\RMAShipment::firstOrFail();
+        $url = '/api/rma-shipments/'.$shipment->id;
+        $this->postJson($url.'/serials', ['damaged_serial_numbers' => [], 'damage_notes' => 'Rusak'])->assertUnprocessable();
+        $this->postJson($url.'/serials', ['damaged_serial_numbers' => ['OLD-1'], 'damage_notes' => ' '])->assertUnprocessable();
+        $this->postJson($url.'/serials', ['damaged_serial_numbers' => ['WRONG'], 'damage_notes' => 'Rusak'])->assertUnprocessable();
+        $this->postJson($url.'/serials', ['damaged_serial_numbers' => ['OLD-1'], 'damage_notes' => 'Rusak', 'serial_numbers' => ['NEW-1']])->assertUnprocessable();
+        $shipment->update(['damaged_serial_numbers' => null, 'damage_notes' => null]);
+        // The general delivery-status endpoint must enforce the same requirements.
+        $this->putJson('/api/delivery-requests/rma-'.$shipment->id.'/status', ['status' => 'in_transit'])->assertUnprocessable();
+        $this->assertSame('pending', $shipment->fresh()->status);
+        $this->postJson($url.'/serials', ['damaged_serial_numbers' => ['OLD-1'], 'damage_notes' => 'Port LAN putus, sudah disolder'])
+            ->assertOk()->assertJsonPath('shipment.serial_numbers', ['OLD-1']);
+        $stock = \Mockery::mock(\App\Services\StockSyncService::class);
+        $stock->shouldNotReceive('deductStock');
+        $this->app->instance(\App\Services\StockSyncService::class, $stock);
+        $this->postJson($url.'/ship', ['tracking_number' => 'REPAIR-TRACK', 'courier' => 'JNE'])->assertOk();
+        $this->assertSame('OLD-1', DB::table('warranties')->orderBy('id')->value('serial_number'));
+        $this->assertSame(0, DB::table('stock_transactions')->count());
+    }
+
+    public function test_rma_excel_preserves_original_replacement_pairs_when_rows_are_reordered(): void
+    {
+        $this->bulkInspectionFixture();
+        $this->inspectionUser();
+        $this->postJson('/api/rmas/2/inspect', ['result' => 'replace', 'condition' => 'Rusak total'])->assertOk();
+        $shipment = \App\Models\RMAShipment::firstOrFail();
+        $import = new \App\Imports\RMAReplacementSerialImport($shipment);
+        $import->array([
+            ['sku' => 'RTR', 'damaged_serial_number' => 'OLD-3', 'damage_notes' => 'Port rusak', 'serial_number' => 'NEW-3'],
+            ['sku' => 'RTR', 'damaged_serial_number' => 'OLD-2', 'damage_notes' => 'Port rusak', 'serial_number' => 'NEW-2'],
+        ]);
+        $this->assertSame(['OLD-2', 'OLD-3'], $shipment->fresh()->damaged_serial_numbers);
+        $this->assertSame(['NEW-2', 'NEW-3'], $shipment->fresh()->serial_numbers);
+        $this->assertSame(['OLD-1', 'NEW-2', 'NEW-3', 'OLD-4'], DB::table('warranties')->orderBy('id')->pluck('serial_number')->all());
+        $template = new \App\Exports\RMAReplacementSerialTemplate($shipment->fresh());
+        $this->assertSame('OLD-2', $template->array()[0][3]);
+        $this->assertSame('NEW-2', $template->array()[0][5]);
+        $before = $shipment->fresh()->getAttributes();
+        try {
+            $import->array([['sku' => 'RTR', 'serial_number' => 'UNKNOWN']]);
+            $this->fail('Old Excel format must not bypass damaged item requirements');
+        } catch (\RuntimeException $error) {
+            $this->assertSame($before, $shipment->fresh()->getAttributes());
+        }
+    }
+
+    public function test_rma_repair_excel_returns_the_original_serial_and_requires_damage_description(): void
+    {
+        $this->bulkInspectionFixture();
+        $this->inspectionUser();
+        $this->postJson('/api/rmas/1/inspect', ['result' => 'normal', 'condition' => 'Sudah diperbaiki'])->assertOk();
+        $shipment = \App\Models\RMAShipment::firstOrFail();
+        $file = \Illuminate\Http\UploadedFile::fake()->createWithContent('repair.csv', "sku,damaged_serial_number,damage_notes,serial_number\nRTR,OLD-1,Port LAN rusak,\n");
+        $this->post('/api/rma-shipments/'.$shipment->id.'/import-serials', ['file' => $file], ['Accept' => 'application/json'])
+            ->assertOk()->assertJsonPath('shipment.serial_numbers', ['OLD-1'])->assertJsonPath('shipment.damage_notes', 'Port LAN rusak');
+        $this->inspectionUser('viewer');
+        $this->postJson('/api/rma-shipments/'.$shipment->id.'/serials', ['damaged_serial_numbers' => ['OLD-1'], 'damage_notes' => 'Rusak'])->assertForbidden();
+    }
+
+    public function test_bulk_inspection_can_queue_replacement_serial_entry_in_shipping(): void
+    {
+        $this->bulkInspectionFixture();
+        $this->inspectionUser();
+        $this->postJson('/api/rmas/batch-inspection', ['items' => [
+            ['id' => 1, 'result' => 'replace', 'condition' => 'Tidak menyala'],
+            ['id' => 2, 'result' => 'normal', 'condition' => 'Port sudah diperbaiki'],
+        ]])->assertOk()->assertJsonPath('processed_count', 2)->assertJsonPath('results.0.shipment.damaged_serial_numbers', ['OLD-1']);
+        $this->assertSame(2, DB::table('rma_shipments')->count());
+        $this->assertSame(['OLD-1', 'OLD-2', 'OLD-3', 'OLD-4'], DB::table('warranties')->orderBy('id')->pluck('serial_number')->all());
+        $this->assertSame(0, DB::table('stock_transactions')->count());
+    }
+
+    private function bulkInspectionFixture(): array
+    {
+        DB::table('products')->insert(['id' => 1, 'title' => 'Router', 'sku' => 'RTR']);
+        DB::table('sales')->insert(['id' => 1, 'status' => 'completed', 'customer_name' => 'Customer', 'customer_address' => 'Jakarta']);
+        DB::table('sale_items')->insert(['sale_id' => 1, 'product_id' => 1, 'quantity' => 4]);
+        DB::table('deliveries')->insert(['id' => 1, 'sale_id' => 1, 'status' => 'delivered']);
+        foreach (range(1, 4) as $index) {
+            DB::table('delivery_items')->insert(['delivery_id' => 1, 'product_id' => 1, 'quantity' => 1, 'serial_number' => 'OLD-'.$index]);
+            DB::table('warranties')->insert(['sale_id' => 1, 'product_id' => 1, 'serial_number' => 'OLD-'.$index, 'status' => 'active']);
+        }
+        foreach ([1 => ['OLD-1', 1], 2 => ['OLD-2, OLD-3', 2], 3 => ['OLD-4', 1]] as $id => [$serial, $quantity]) {
+            DB::table('rmas')->insert(['id' => $id, 'rma_code' => 'RMA-BULK-'.$id, 'sale_id' => 1,
+                'product_id' => 1, 'quantity' => $quantity, 'serial_number' => $serial, 'status' => 'pending']);
+        }
+        return [
+            ['id' => 1, 'result' => 'normal', 'condition' => 'Sudah berfungsi normal'],
+            ['id' => 2, 'result' => 'replace', 'condition' => 'Rusak total', 'replacement_serial_numbers' => ['NEW-2', 'NEW-3']],
+        ];
+    }
+
+    private function inspectionUser(string $role = 'staff'): void
+    {
+        $this->actingAs(new \App\Models\User(['email' => 'fixture@example.test', 'role' => $role]), 'sanctum');
+    }
+
+    public function test_bulk_inspection_saves_mixed_results_and_serials_without_moving_stock(): void
+    {
+        $items = $this->bulkInspectionFixture();
+        $this->inspectionUser();
+        $this->getJson('/api/rmas/batch-inspection?ids[]=2&ids[]=1')->assertOk()
+            ->assertJsonPath('rmas.0.id', 2)->assertJsonPath('rmas.1.product.title', 'Router');
+        $this->postJson('/api/rmas/batch-inspection', ['items' => $items])->assertOk()
+            ->assertJsonPath('processed_count', 2)->assertJsonPath('results.0.rma.resolution', 'repair')
+            ->assertJsonPath('results.1.shipment.serial_numbers', ['NEW-2', 'NEW-3']);
+        $this->assertSame(2, DB::table('rmas')->where('status', 'processed')->count());
+        $this->assertSame(2, DB::table('rma_shipments')->count());
+        $this->assertSame(['OLD-1', 'NEW-2', 'NEW-3', 'OLD-4'], DB::table('warranties')->orderBy('id')->pluck('serial_number')->all());
+        $this->assertSame(['OLD-1', 'NEW-2', 'NEW-3', 'OLD-4'], DB::table('delivery_items')->orderBy('id')->pluck('serial_number')->all());
+        $this->assertSame(2, DB::table('returned_items')->count());
+        $this->assertSame(0, DB::table('stock_transactions')->count());
+        $this->postJson('/api/rmas/batch-inspection', ['items' => $items])->assertUnprocessable();
+        $this->assertSame(2, DB::table('rma_shipments')->count());
+    }
+
+    public function test_bulk_inspection_rolls_back_earlier_claims_when_a_later_claim_changed_status(): void
+    {
+        $items = $this->bulkInspectionFixture();
+        $this->inspectionUser();
+        DB::table('rmas')->where('id', 2)->update(['status' => 'processed']);
+        $this->postJson('/api/rmas/batch-inspection', ['items' => $items])->assertUnprocessable()->assertJsonValidationErrors('items.1');
+        $this->assertSame('pending', DB::table('rmas')->where('id', 1)->value('status'));
+        $this->assertSame(0, DB::table('rma_shipments')->count());
+        $this->assertSame(0, DB::table('returned_items')->count());
+        $this->assertSame(0, DB::table('stock_transactions')->count());
+    }
+
+    public function test_bulk_inspection_rolls_back_replacement_warranties_and_history_after_later_failure(): void
+    {
+        $items = $this->bulkInspectionFixture();
+        $this->inspectionUser();
+        $items = [$items[1], ['id' => 1, 'result' => 'replace', 'condition' => 'Rusak', 'replacement_serial_numbers' => ['ONE', 'EXCESS']]];
+        $this->postJson('/api/rmas/batch-inspection', ['items' => $items])->assertUnprocessable()->assertJsonValidationErrors('items.1');
+        $this->assertSame(3, DB::table('rmas')->where('status', 'pending')->count());
+        $this->assertSame(['OLD-1', 'OLD-2', 'OLD-3', 'OLD-4'], DB::table('warranties')->orderBy('id')->pluck('serial_number')->all());
+        $this->assertSame(['OLD-1', 'OLD-2', 'OLD-3', 'OLD-4'], DB::table('delivery_items')->orderBy('id')->pluck('serial_number')->all());
+        $this->assertSame(0, DB::table('returned_items')->count());
+        $this->assertSame(0, DB::table('rma_shipments')->count());
+    }
+
+    public function test_bulk_inspection_rejects_reused_serials_duplicate_ids_and_missing_notes(): void
+    {
+        $this->bulkInspectionFixture();
+        $this->inspectionUser();
+        $item = ['id' => 1, 'result' => 'replace', 'condition' => 'Rusak', 'replacement_serial_numbers' => ['SAME-SN']];
+        $other = [...$item, 'id' => 3, 'replacement_serial_numbers' => ['same-sn']];
+        $this->postJson('/api/rmas/batch-inspection', ['items' => [$item, $other]])->assertUnprocessable()->assertJsonValidationErrors('items.1.replacement_serial_numbers');
+        $this->postJson('/api/rmas/batch-inspection', ['items' => [$item, $item]])->assertUnprocessable()->assertJsonValidationErrors('items.0.id');
+        $this->postJson('/api/rmas/batch-inspection', ['items' => [[...$item, 'condition' => '   ']]])->assertUnprocessable()->assertJsonValidationErrors('items.0.condition');
+        $this->postJson('/api/rmas/batch-inspection', ['items' => [['id' => 1, 'result' => 'replace', 'condition' => 'Rusak', 'replacement_serial_numbers' => []]]])->assertUnprocessable()->assertJsonValidationErrors('items.0.replacement_serial_numbers');
+        $this->postJson('/api/rmas/batch-inspection', ['items' => [[...$item, 'replacement_serial_numbers' => ['OLD-4']]]])->assertUnprocessable();
+        // An original SN belonging to another selected claim cannot become its replacement.
+        $this->postJson('/api/rmas/batch-inspection', ['items' => [[...$item, 'replacement_serial_numbers' => ['OLD-4']], [...$other, 'result' => 'normal']]])->assertUnprocessable();
+        $this->getJson('/api/rmas/batch-inspection?ids[]=999')->assertUnprocessable();
+        $this->postJson('/api/rmas/batch-inspection', ['items' => array_fill(0, 51, $item)])->assertUnprocessable()->assertJsonValidationErrors('items');
+        $this->assertSame(0, DB::table('rma_shipments')->count());
+    }
+
+    public function test_bulk_inspection_requires_login_and_rejects_viewer_writes(): void
+    {
+        $items = $this->bulkInspectionFixture();
+        $this->getJson('/api/rmas/batch-inspection?ids[]=1')->assertUnauthorized();
+        $this->postJson('/api/rmas/batch-inspection', ['items' => $items])->assertUnauthorized();
+        $this->inspectionUser('viewer');
+        $this->getJson('/api/rmas/batch-inspection?ids[]=1')->assertOk();
+        $this->postJson('/api/rmas/batch-inspection', ['items' => $items])->assertForbidden();
+        $this->assertSame(0, DB::table('rma_shipments')->count());
+    }
+
+    private function serialDeliveryFixture(int $quantity = 5): \App\Models\Delivery
+    {
+        DB::table('products')->insert(['id' => 1, 'title' => 'Router', 'sku' => 'RTR']);
+        DB::table('sales')->insert(['id' => 1, 'status' => 'pending']);
+        DB::table('sale_items')->insert(['sale_id' => 1, 'product_id' => 1, 'quantity' => $quantity]);
+        DB::table('deliveries')->insert(['id' => 1, 'sale_id' => 1, 'status' => 'preparing']);
+        DB::table('delivery_items')->insert(['delivery_id' => 1, 'product_id' => 1, 'quantity' => $quantity]);
+        return \App\Models\Delivery::findOrFail(1);
+    }
+
+    public function test_serial_excel_round_trip_preserves_zeroes_product_numbers_boxes_and_quantity(): void
+    {
+        $delivery = $this->serialDeliveryFixture();
+        $export = new \App\Exports\DeliverySerialTemplate($delivery, [1 => 2]);
+        $rows = $export->array();
+        $this->assertSame([1, 1, 2, 2, 3], array_column($rows, 2));
+        $this->assertSame([1, 2, 1, 2, 1], array_column($rows, 4));
+        $sheet = new \PhpOffice\PhpSpreadsheet\Spreadsheet();
+        $active = $sheet->getActiveSheet();
+        $active->fromArray([$export->headings(), ...$rows]);
+        foreach (range(2, 6) as $index) {
+            $active->setCellValueExplicit('F'.$index, '0000'.$index, \PhpOffice\PhpSpreadsheet\Cell\DataType::TYPE_STRING);
+            $active->setCellValueExplicit('G'.$index, '001122AABB'.str_pad((string) $index, 2, '0', STR_PAD_LEFT), \PhpOffice\PhpSpreadsheet\Cell\DataType::TYPE_STRING);
+        }
+        $file = tempnam(sys_get_temp_dir(), 'serial-packing-').'.xlsx';
+        try {
+            (new \PhpOffice\PhpSpreadsheet\Writer\Xlsx($sheet))->save($file);
+            $import = new \App\Imports\DeliverySerialImport($delivery);
+            \Maatwebsite\Excel\Facades\Excel::import($import, $file);
+            $this->assertSame([], $import->getErrors());
+            $this->assertSame(5, $import->getImportedCount());
+            $this->assertEquals(5, DB::table('delivery_items')->sum('quantity'));
+            $this->assertSame('00002', DB::table('delivery_items')->orderBy('serial_number')->value('serial_number'));
+            $this->assertSame('001122AABB02', DB::table('delivery_items')->orderBy('serial_number')->value('product_number'));
+            $note = app(\App\Services\DeliveryNoteService::class)->data('sale-1');
+            $this->assertSame(5, $note['totalQuantity']);
+            $this->assertSame(['00002', '00003', '00004', '00005', '00006'], array_column($note['items'], 'serial'));
+            $this->assertSame([1, 1, 2, 2, 3], collect($note['items'])->sortBy('serial')->pluck('box_number')->values()->all());
+            // Re-importing the same file updates metadata without duplicating physical units.
+            \Maatwebsite\Excel\Facades\Excel::import(new \App\Imports\DeliverySerialImport($delivery), $file);
+            $this->assertSame(5, DB::table('delivery_items')->count());
+            $repacked = new \App\Exports\DeliverySerialTemplate($delivery->fresh(), [1 => 3]);
+            $reimport = new \App\Imports\DeliverySerialImport($delivery);
+            $reimport->array(array_map(fn ($row) => array_combine($repacked->headings(), $row), $repacked->array()));
+            $this->assertSame([], $reimport->getErrors());
+            $this->assertEquals([1 => 3, 2 => 2], DB::table('delivery_items')->selectRaw('box_number, COUNT(*) AS total')->groupBy('box_number')->pluck('total', 'box_number')->all());
+        } finally {
+            @unlink($file);
+        }
+    }
+
+    public function test_serial_import_rejects_invalid_rows_and_excess_units_without_changing_totals(): void
+    {
+        $delivery = $this->serialDeliveryFixture(2);
+        $import = new \App\Imports\DeliverySerialImport($delivery);
+        $import->array([
+            ['sku' => 'RTR', 'serial_number' => 'A', 'units_per_box' => 1, 'box_number' => 1],
+            ['sku' => 'RTR', 'serial_number' => 'B', 'units_per_box' => 1, 'box_number' => 1],
+            ['sku' => 'RTR', 'serial_number' => 'a'],
+            ['sku' => 'RTR', 'serial_number' => 'B', 'product_number' => str_repeat('X', 256)],
+            ['sku' => 'RTR', 'serial_number' => 'B', 'units_per_box' => -1],
+            ['sku' => 'WRONG', 'serial_number' => 'B'],
+        ]);
+        $this->assertSame(1, $import->getImportedCount());
+        $this->assertCount(5, $import->getErrors());
+        $this->assertEquals(2, DB::table('delivery_items')->sum('quantity'));
+        $next = new \App\Imports\DeliverySerialImport($delivery);
+        $next->array([['sku' => 'RTR', 'serial_number' => 'B'], ['sku' => 'RTR', 'serial_number' => 'C']]);
+        $this->assertSame(1, $next->getImportedCount());
+        $this->assertCount(1, $next->getErrors());
+        $this->assertSame([1, 2], DB::table('delivery_items')->orderBy('box_number')->pluck('box_number')->map(fn ($value) => (int) $value)->all());
+        $this->assertEquals(2, DB::table('delivery_items')->sum('quantity'));
+    }
+
+    public function test_partial_serial_import_retains_all_goods_when_delivery_has_no_items_yet(): void
+    {
+        $delivery = $this->serialDeliveryFixture(5);
+        DB::table('delivery_items')->delete();
+        DB::table('products')->insert(['id' => 2, 'title' => 'Switch', 'sku' => 'SW']);
+        DB::table('sale_items')->insert(['sale_id' => 1, 'product_id' => 2, 'quantity' => 3]);
+        $import = new \App\Imports\DeliverySerialImport($delivery);
+        $import->array([['sku' => 'RTR', 'serial_number' => '000001', 'units_per_box' => 2, 'product_number' => '001122AABBCC']]);
+        $this->assertSame([], $import->getErrors());
+        $this->assertEquals(5, DB::table('delivery_items')->where('product_id', 1)->sum('quantity'));
+        $this->assertEquals(3, DB::table('delivery_items')->where('product_id', 2)->sum('quantity'));
+        $this->assertSame(8, app(\App\Services\DeliveryNoteService::class)->data('sale-1')['totalQuantity']);
+        $export = new \App\Exports\DeliverySerialTemplate($delivery->fresh(), [1 => 2]);
+        $binary = \Maatwebsite\Excel\Facades\Excel::raw($export, \Maatwebsite\Excel\Excel::XLSX);
+        $path = tempnam(sys_get_temp_dir(), 'serial-export-');
+        try {
+            file_put_contents($path, $binary);
+            $sheet = \PhpOffice\PhpSpreadsheet\IOFactory::load($path)->getActiveSheet();
+            $this->assertSame('000001', $sheet->getCell('F2')->getValue());
+            $this->assertSame('001122AABBCC', $sheet->getCell('G2')->getValue());
+            $this->assertSame('s', $sheet->getCell('F2')->getDataType());
+        } finally {
+            @unlink($path);
+        }
+    }
+
+    public function test_serial_import_and_template_exclude_manual_sale_materials(): void
+    {
+        $delivery = $this->serialDeliveryFixture(100);
+        DB::table('delivery_items')->delete();
+        DB::table('sale_items')->insert(['sale_id' => 1, 'product_id' => null, 'quantity' => 611]);
+        $template = new \App\Exports\DeliverySerialTemplate($delivery, [1 => 100]);
+        $rows = $template->array();
+        $this->assertCount(100, $rows, 'The template must include inventory units only, not the 611 manual material units.');
+        $this->assertSame(['RTR'], array_values(array_unique(array_column($rows, 0))));
+        $partial = new \App\Imports\DeliverySerialImport($delivery);
+        $partial->array([['sku' => 'RTR', 'serial_number' => '000001', 'units_per_box' => 100]]);
+        $this->assertSame([], $partial->getErrors());
+        $this->assertSame(1, $partial->getImportedCount());
+        $this->assertEquals(100, DB::table('delivery_items')->sum('quantity'));
+        $this->assertSame(0, DB::table('delivery_items')->whereNull('product_id')->count());
+        $import = new \App\Imports\DeliverySerialImport($delivery);
+        $data = [];
+        foreach ($rows as $index => $row) {
+            $row[5] = str_pad((string) ($index + 1), 6, '0', STR_PAD_LEFT);
+            $data[] = array_combine($template->headings(), $row);
+        }
+        $import->array($data);
+        $this->assertSame([], $import->getErrors());
+        $this->assertSame(100, $import->getImportedCount());
+        $this->assertSame(100, DB::table('delivery_items')->count());
+        $this->assertEquals(100, DB::table('delivery_items')->where('product_id', 1)->sum('quantity'));
+        $this->assertSame('000001', DB::table('delivery_items')->orderBy('serial_number')->value('serial_number'));
+        $this->assertSame(0, DB::table('delivery_items')->whereNull('product_id')->count());
+        $reimport = new \App\Imports\DeliverySerialImport($delivery);
+        $reimport->array($data);
+        $this->assertSame(100, DB::table('delivery_items')->count(), 'Re-importing must not duplicate units.');
+    }
+
     public function test_delivery_note_endpoint_requires_login_and_returns_vue_print_data(): void
     {
         $this->getJson('/api/delivery-requests/sale-1/print-data')->assertUnauthorized();
         DB::table('sales')->insert(['id' => 1, 'invoice_number' => 'INV-HTTP', 'status' => 'pending']);
-        $this->actingAs(new \App\Models\User(['role' => 'staff']), 'sanctum');
+        $this->actingAs(new \App\Models\User(['email' => 'fixture@example.test', 'role' => 'staff']), 'sanctum');
         $this->getJson('/api/delivery-requests/sale-1/print-data')->assertOk()
             ->assertJsonPath('reference', 'INV-HTTP')->assertJsonPath('number', 'DN-SALE-000001');
         $this->getJson('/api/delivery-requests/invalid-1/print-data')->assertNotFound();
@@ -92,6 +721,7 @@ class DeliveryRequestsTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        config(['access.allowed_emails' => ['fixture@example.test']]);
         config(['database.default' => 'sqlite', 'database.connections.sqlite.database' => ':memory:']);
         DB::purge('sqlite');
         foreach ([
@@ -105,20 +735,20 @@ class DeliveryRequestsTest extends TestCase
             'customers' => ['name'],
             'sales_people' => ['name'],
             'deliveries' => ['sale_id', 'status', 'shipped_date', 'delivered_date', 'courier', 'tracking_number', 'destination', 'notes'],
-            'lendings' => ['product_id', 'quantity', 'status', 'lending_code', 'borrower_name', 'actual_return_date', 'borrower_contact', 'lending_date', 'expected_return_date', 'notes', 'user_id'],
+            'lendings' => ['product_id', 'quantity', 'status', 'lending_code', 'borrower_name', 'actual_return_date', 'borrower_contact', 'lending_date', 'expected_return_date', 'notes', 'user_id', 'serial_numbers', 'product_numbers'],
             'lending_returns' => ['lending_id', 'return_date', 'quantity_returned', 'condition', 'notes'],
-            'rma_shipments' => ['rma_id', 'product_id', 'quantity', 'status', 'shipment_code', 'recipient_name', 'recipient_address', 'recipient_phone', 'user_id', 'serial_numbers', 'courier', 'tracking_number', 'shipped_date', 'delivered_date', 'notes'],
-            'rmas' => ['sale_id', 'sale_item_id', 'warranty_id', 'rma_code', 'user_id', 'customer_name', 'customer_contact', 'reason', 'issue_date', 'received_date', 'condition', 'condition_level', 'notes', 'product_id', 'quantity', 'serial_number', 'returned_serial_number', 'replacement_requested', 'resolution', 'warranty_claim_flow', 'inspected_at', 'status', 'deleted_at'],
-            'warranties' => ['sale_id', 'product_id', 'serial_number', 'status', 'warranty_period_months', 'start_date', 'deleted_at', 'end_date'],
-            'delivery_items' => ['delivery_id', 'product_id', 'quantity', 'serial_number'],
+            'rma_shipments' => ['rma_id', 'product_id', 'quantity', 'status', 'shipment_code', 'recipient_name', 'recipient_address', 'recipient_phone', 'user_id', 'serial_numbers', 'product_numbers', 'damaged_serial_numbers', 'damage_notes', 'courier', 'tracking_number', 'shipped_date', 'delivered_date', 'notes', 'shipment_group_id'],
+            'rmas' => ['sale_id', 'sale_item_id', 'warranty_id', 'rma_code', 'user_id', 'customer_name', 'customer_contact', 'reason', 'issue_date', 'received_date', 'condition', 'condition_level', 'notes', 'evidence_files', 'product_id', 'quantity', 'serial_number', 'returned_serial_number', 'replacement_requested', 'resolution', 'warranty_claim_flow', 'inspected_at', 'status', 'deleted_at'],
+            'warranties' => ['warranty_code', 'sale_id', 'product_id', 'user_id', 'serial_number', 'status', 'warranty_period_months', 'start_date', 'deleted_at', 'end_date', 'notes'],
+            'delivery_items' => ['delivery_id', 'product_id', 'quantity', 'serial_number', 'product_number', 'mac_address', 'box_number', 'units_per_box'],
             'returned_items' => ['source_key', 'source_type', 'source_id', 'source_code', 'product_id', 'serial_number', 'quantity', 'available_quantity', 'condition', 'book_value', 'notes', 'inspected_by', 'inspected_at'],
             'project_investments' => ['project_code', 'project_name', 'client_name', 'warehouse_id', 'status', 'total_value', 'delivery_progress', 'installation_progress', 'expected_end_date', 'actual_end_date', 'approved_by', 'approved_at'],
             'project_investment_items' => ['project_investment_id', 'product_id', 'quantity', 'unit_price', 'total_price', 'stock_deducted', 'serial_numbers', 'returned_item_id', 'notes'],
-            'project_materials' => ['project_investment_id', 'name', 'unit', 'specification', 'quantity_planned', 'quantity_ordered', 'quantity_received', 'quantity_installed', 'unit_price', 'total_price', 'status', 'expected_delivery_date', 'actual_delivery_date', 'notes', 'sort_order'],
+            'project_materials' => ['project_investment_id', 'name', 'unit', 'is_service', 'specification', 'quantity_planned', 'quantity_ordered', 'quantity_received', 'quantity_installed', 'unit_price', 'total_price', 'status', 'expected_delivery_date', 'actual_delivery_date', 'notes', 'sort_order'],
             'project_progress_logs' => ['project_investment_id', 'type', 'field_name', 'old_value', 'new_value', 'notes', 'updated_by', 'details'],
             'project_item_changes' => ['project_investment_id', 'project_investment_item_id', 'type', 'quantity', 'old_serial_numbers', 'new_serial_numbers', 'notes', 'user_id', 'details'],
             'msa_projects' => ['msa_code', 'project_investment_id', 'product_id', 'quantity', 'serial_numbers', 'replacement_serial_numbers', 'issue_type', 'issue_description', 'status', 'reported_date', 'resolved_date', 'resolution', 'condition', 'user_id'],
-            'users' => ['name'],
+            'users' => ['name', 'email'],
             'stock_transfers' => ['product_id', 'quantity', 'status', 'transfer_code', 'from_warehouse_id', 'to_warehouse_id', 'project_investment_item_id', 'returned_item_id', 'project_action', 'serial_numbers', 'notes', 'transferred_by', 'received_by', 'transferred_at', 'received_at'],
             'warehouses' => ['name', 'is_default'],
             'stock_transactions' => ['product_id', 'quantity', 'transaction_type', 'reference_type', 'reference_id', 'notes', 'user_id'],
@@ -272,16 +902,16 @@ class DeliveryRequestsTest extends TestCase
     public function test_api_permissions_and_user_management_match_roles(): void
     {
         foreach (['guest', 'viewer'] as $role) {
-            $this->actingAs(new \App\Models\User(['role' => $role]), 'sanctum');
+            $this->actingAs(new \App\Models\User(['email' => 'fixture@example.test', 'role' => $role]), 'sanctum');
             $this->postJson('/api/stock/transaction')->assertForbidden();
         }
         foreach (['sales', 'staff', 'admin'] as $role) {
-            $this->actingAs(new \App\Models\User(['role' => $role]), 'sanctum');
+            $this->actingAs(new \App\Models\User(['email' => 'fixture@example.test', 'role' => $role]), 'sanctum');
             $this->postJson('/api/users')->assertForbidden();
         }
-        $this->actingAs(new \App\Models\User(['role' => 'sales']), 'sanctum');
+        $this->actingAs(new \App\Models\User(['email' => 'fixture@example.test', 'role' => 'sales']), 'sanctum');
         $this->postJson('/api/pages')->assertForbidden();
-        $this->actingAs(new \App\Models\User(['role' => 'superadmin']), 'sanctum');
+        $this->actingAs(new \App\Models\User(['email' => 'fixture@example.test', 'role' => 'superadmin']), 'sanctum');
         $this->postJson('/api/pages')->assertUnprocessable();
     }
 
@@ -349,8 +979,8 @@ class DeliveryRequestsTest extends TestCase
     public function test_original_status_modal_accepts_only_status_tracking_and_notes_for_rma(): void
     {
         DB::table('products')->insert(['id' => 1, 'title' => 'Router']);
-        DB::table('rmas')->insert(['id' => 1, 'product_id' => 1, 'quantity' => 1, 'status' => 'processed', 'resolution' => 'replace']);
-        DB::table('rma_shipments')->insert(['id' => 1, 'rma_id' => 1, 'product_id' => 1, 'quantity' => 1, 'status' => 'pending', 'shipment_code' => 'SHIP-1']);
+        DB::table('rmas')->insert(['id' => 1, 'product_id' => 1, 'quantity' => 1, 'status' => 'processed', 'resolution' => 'replace', 'serial_number' => 'NEW-1', 'returned_serial_number' => 'OLD-1']);
+        DB::table('rma_shipments')->insert(['id' => 1, 'rma_id' => 1, 'product_id' => 1, 'quantity' => 1, 'status' => 'pending', 'shipment_code' => 'SHIP-1', 'damaged_serial_numbers' => json_encode(['OLD-1']), 'damage_notes' => 'Tidak menyala', 'serial_numbers' => json_encode(['NEW-1'])]);
         $stock = \Mockery::mock(\App\Services\StockSyncService::class);
         $stock->shouldReceive('deductStock')->once()->with(1, 1, 'rma_shipment', 1, \Mockery::type('string'))->andReturn(true);
         $this->app->instance(\App\Services\StockSyncService::class, $stock);
@@ -377,11 +1007,12 @@ class DeliveryRequestsTest extends TestCase
             ['delivery_id' => 1, 'product_id' => 1, 'quantity' => 1, 'serial_number' => 'OTHER-1'],
         ]);
         DB::table('warranties')->insert(['sale_id' => 1, 'product_id' => 1, 'serial_number' => 'OLD-1', 'end_date' => '2027-10-12']);
-        DB::table('rmas')->insert(['id' => 1, 'sale_id' => 1, 'product_id' => 1, 'quantity' => 1, 'serial_number' => 'OLD-1', 'replacement_requested' => 1]);
+        DB::table('rmas')->insert(['id' => 1, 'sale_id' => 1, 'product_id' => 1, 'quantity' => 1, 'serial_number' => 'OLD-1', 'replacement_requested' => 1, 'status' => 'processed', 'resolution' => 'replace']);
         DB::table('rma_shipments')->insert(['id' => 1, 'rma_id' => 1, 'product_id' => 1, 'quantity' => 1, 'status' => 'pending']);
         $shipment = \App\Models\RMAShipment::find(1);
         $import = new \App\Imports\RMAReplacementSerialImport($shipment);
-        $import->array([['sku' => 'RTR', 'serial_number' => 'NEW-1']]);
+        $row = fn ($sn) => ['sku' => 'RTR', 'serial_number' => $sn, 'damaged_serial_number' => 'OLD-1', 'damage_notes' => 'Tidak menyala'];
+        $import->array([$row('NEW-1')]);
         $this->assertSame(['NEW-1'], $shipment->fresh()->serial_numbers);
         $this->assertSame('NEW-1', DB::table('warranties')->value('serial_number'));
         $this->assertSame('2027-10-12', DB::table('warranties')->value('end_date'));
@@ -389,19 +1020,19 @@ class DeliveryRequestsTest extends TestCase
         $this->assertSame('NEW-1', DB::table('rmas')->value('serial_number'));
         $this->assertSame('OLD-1', DB::table('rmas')->value('returned_serial_number'));
         // Re-importing does not add units; correcting an imported SN follows its previous value.
-        $import->array([['sku' => 'RTR', 'serial_number' => 'NEW-1']]);
-        $import->array([['sku' => 'RTR', 'serial_number' => 'NEW-2']]);
+        $import->array([$row('NEW-1')]);
+        $import->array([$row('NEW-2')]);
         $this->assertSame('NEW-2', DB::table('warranties')->value('serial_number'));
         $this->assertSame(2, DB::table('delivery_items')->count());
         $this->assertSame(1, DB::table('warranties')->count());
         $this->assertSame(0, DB::table('stock_transactions')->count());
         try {
-            $import->array([['sku' => 'RTR', 'serial_number' => 'NEW-3'], ['sku' => 'RTR', 'serial_number' => 'NEW-4']]);
+            $import->array([$row('NEW-3'), $row('NEW-4')]);
             $this->fail('Excess serials must be rejected');
         } catch (\RuntimeException $e) {
             $this->assertSame('NEW-2', DB::table('warranties')->value('serial_number'));
         }
-        $file = \Illuminate\Http\UploadedFile::fake()->createWithContent('replacement.csv', "sku,product_name,quantity,serial_number\nRTR,Router,1,NEW-5\n");
+        $file = \Illuminate\Http\UploadedFile::fake()->createWithContent('replacement.csv', "sku,product_name,quantity,damaged_serial_number,damage_notes,serial_number\nRTR,Router,1,OLD-1,Tidak menyala,NEW-5\n");
         $request = Request::create('/api/rma-shipments/1/import-serials', 'POST', [], [], ['file' => $file]);
         $response = app(\App\Http\Controllers\Api\RMAShipmentController::class)->importSerialNumbers($request, 1);
         $this->assertSame(200, $response->status(), $response->getContent());
@@ -410,7 +1041,7 @@ class DeliveryRequestsTest extends TestCase
         $this->assertSame('NEW-5', DB::table('rmas')->value('serial_number'));
         $this->assertSame('OLD-1', DB::table('rmas')->value('returned_serial_number'));
         $template = new \App\Exports\RMAReplacementSerialTemplate($shipment->fresh(['product']));
-        $this->assertSame([['RTR', 'Router', 1, '']], $template->array());
+        $this->assertSame([['RTR', 'Router', 1, 'OLD-1', 'Tidak menyala', 'NEW-5', '']], $template->array());
     }
 
     public function test_status_attachments_are_saved_retained_listed_and_downloadable(): void
@@ -481,15 +1112,126 @@ class DeliveryRequestsTest extends TestCase
         $this->assertSame('receipt.pdf', $response->getData(true)['attachments'][0]['original_name']);
     }
 
+    private function claimRequest(array $data = [], ?array $files = null): Request
+    {
+        return Request::create('/api/warranties/1/claim', 'POST', array_merge([
+            'issue_date' => now()->toDateString(), 'claim_reasons' => ['power'],
+        ], $data), [], $files ?? ['evidence' => [\Illuminate\Http\UploadedFile::fake()->create('fault.jpg', 5, 'image/jpeg')]]);
+    }
+
+    public function test_claim_saves_multiple_reasons_optional_notes_and_evidence_using_warranty_identity(): void
+    {
+        \Illuminate\Support\Facades\Storage::fake('public');
+        DB::table('products')->insert(['id' => 1, 'title' => 'Router']);
+        DB::table('sales')->insert(['id' => 1, 'status' => 'completed', 'customer_name' => 'Original Customer', 'customer_phone' => '08123']);
+        DB::table('warranties')->insert(['id' => 1, 'sale_id' => 1, 'product_id' => 1, 'serial_number' => 'ORIGINAL-SN', 'end_date' => now()->addYear()->toDateString()]);
+        $request = $this->claimRequest([
+            'claim_reasons' => ['hardware', 'other'], 'hardware_details' => 'Port rusak', 'other_details' => 'Restart sendiri',
+            'customer_name' => 'Forged', 'serial_number' => 'FORGED',
+        ], ['evidence' => [\Illuminate\Http\UploadedFile::fake()->create('fault.mp4', 10, 'video/mp4')]]);
+        $rma = (new \App\Http\Controllers\Api\WarrantyClaimController)->store($request, 1)->getData(true);
+        $this->assertSame('Original Customer', $rma['customer_name']);
+        $this->assertSame('ORIGINAL-SN', $rma['serial_number']);
+        $this->assertSame('08123', $rma['customer_contact']);
+        $this->assertStringContainsString('Faulty (Hardware): Port rusak', $rma['notes']);
+        $this->assertStringContainsString('Other: Restart sendiri', $rma['notes']);
+        $this->assertSame('fault.mp4', $rma['evidence_files'][0]['original_name']);
+        \Illuminate\Support\Facades\Storage::disk('public')->assertExists($rma['evidence_files'][0]['path']);
+        $this->assertCount(1, \App\Models\RMA::find($rma['id'])->evidence_files);
+    }
+
+    public function test_claim_requires_reasons_conditional_details_and_supported_evidence(): void
+    {
+        $cases = [
+            [$this->claimRequest(['claim_reasons' => []]), 'claim_reasons'],
+            [$this->claimRequest(['claim_reasons' => ['unknown']]), 'claim_reasons.0'],
+            [$this->claimRequest(['claim_reasons' => ['hardware']]), 'hardware_details'],
+            [$this->claimRequest(['claim_reasons' => ['other']]), 'other_details'],
+            [$this->claimRequest([], []), 'evidence'],
+            [$this->claimRequest([], ['evidence' => [\Illuminate\Http\UploadedFile::fake()->create('bad.txt', 1, 'text/plain')]]), 'evidence.0'],
+            [$this->claimRequest([], ['evidence' => [\Illuminate\Http\UploadedFile::fake()->create('large.mp4', 20481, 'video/mp4')]]), 'evidence.0'],
+            [$this->claimRequest([], ['evidence' => array_map(fn () => \Illuminate\Http\UploadedFile::fake()->create('fault.jpg', 1, 'image/jpeg'), range(1, 6))]), 'evidence'],
+        ];
+        foreach ($cases as [$request, $field]) {
+            try {
+                (new \App\Http\Controllers\Api\WarrantyClaimController)->store($request, 1);
+                $this->fail('Invalid claim must be rejected: '.$field);
+            } catch (\Illuminate\Validation\ValidationException $e) {
+                $this->assertArrayHasKey($field, $e->errors());
+            }
+        }
+        $this->assertSame(0, DB::table('rmas')->count());
+    }
+
+    public function test_warranty_claim_summary_uses_invoice_coverage_and_delivery_tracking(): void
+    {
+        DB::table('products')->insert(['id' => 1, 'title' => 'Router']);
+        DB::table('sales')->insert(['id' => 1, 'invoice_number' => 'INV-CLAIM', 'sale_date' => '2026-01-01']);
+        DB::table('invoices')->insert(['sale_id' => 1, 'invoice_date' => '2026-02-01']);
+        DB::table('warranties')->insert(['id' => 1, 'sale_id' => 1, 'product_id' => 1, 'serial_number' => 'SN-1', 'warranty_period_months' => 12, 'end_date' => '2027-01-01']);
+        DB::table('delivery_fulfillments')->insert(['request_key' => 'sale-1', 'tracking_number' => 'TRACK-FALLBACK']);
+        $controller = new \App\Http\Controllers\Api\WarrantyController;
+        $this->assertSame('2027-02-01', $controller->show(1)->getData(true)['coverage_end_date']);
+        $this->assertSame('TRACK-FALLBACK', $controller->show(1)->getData(true)['tracking_number']);
+        DB::table('deliveries')->insert(['sale_id' => 1, 'tracking_number' => 'TRACK-DELIVERY']);
+        $this->assertSame('TRACK-DELIVERY', $controller->show(1)->getData(true)['tracking_number']);
+    }
+
+    public function test_rma_list_and_detail_expose_warranty_form_data_and_support_invoice_search(): void
+    {
+        DB::table('products')->insert(['id' => 1, 'title' => 'Router']);
+        DB::table('sales')->insert(['id' => 1, 'invoice_number' => 'INV-CLAIM-52', 'sale_date' => '2026-01-01']);
+        DB::table('invoices')->insert(['sale_id' => 1, 'invoice_date' => '2026-02-01']);
+        DB::table('warranties')->insert(['id' => 52, 'sale_id' => 1, 'product_id' => 1, 'serial_number' => 'NEW-SN', 'warranty_period_months' => 12]);
+        DB::table('delivery_fulfillments')->insert(['request_key' => 'sale-1', 'tracking_number' => 'TRACK-52']);
+        DB::table('rmas')->insert([
+            'id' => 1, 'rma_code' => 'RMA-52', 'sale_id' => 1, 'warranty_id' => 52, 'product_id' => 1,
+            'customer_name' => 'Customer', 'serial_number' => 'NEW-SN', 'returned_serial_number' => 'ORIGINAL-SN',
+            'warranty_claim_flow' => 1, 'notes' => "Claim Reason:\n- Faulty (Hardware): Port rusak\n- Overheating\n- Other: Restart sendiri\n\nNotes:\nTerjadi setiap hari\nSetelah satu jam",
+            'evidence_files' => json_encode([['path' => 'rma-evidence/fault.mp4', 'original_name' => 'fault.mp4', 'mime_type' => 'video/mp4']]),
+        ]);
+        $controller = new \App\Http\Controllers\Api\RMAController;
+        $list = $controller->index(Request::create('/api/rmas', 'GET', ['search' => 'INV-CLAIM-52']))->getData(true);
+        $this->assertSame(1, $list['total']);
+        $rma = $list['data'][0];
+        $this->assertSame([
+            'customer_name' => 'Customer', 'product_name' => 'Router', 'invoice_number' => 'INV-CLAIM-52',
+            'serial_number' => 'ORIGINAL-SN', 'tracking_number' => 'TRACK-52', 'coverage_end_date' => '2027-02-01',
+        ], $rma['claim_summary']);
+        $this->assertSame(['hardware', 'overheating', 'other'], array_column($rma['claim_details']['reasons'], 'code'));
+        $this->assertSame('Port rusak', $rma['claim_details']['reasons'][0]['details']);
+        $this->assertSame("Terjadi setiap hari\nSetelah satu jam", $rma['claim_details']['notes']);
+        $this->assertSame('fault.mp4', $rma['evidence_files'][0]['original_name']);
+        $detail = $controller->show(1)->getData(true);
+        $this->assertSame($rma['claim_summary'], $detail['claim_summary']);
+        $this->assertSame($rma['claim_details'], $detail['claim_details']);
+        DB::table('deliveries')->insert(['sale_id' => 1, 'tracking_number' => 'DELIVERY-52']);
+        $this->assertSame('DELIVERY-52', $controller->show(1)->getData(true)['claim_summary']['tracking_number']);
+    }
+
+    public function test_rma_claim_details_preserve_legacy_notes_and_handle_missing_warranty(): void
+    {
+        DB::table('rmas')->insert(['id' => 1, 'rma_code' => 'RMA-LEGACY', 'serial_number' => 'LEGACY-SN', 'notes' => "Catatan lama\nBaris kedua"]);
+        $rma = (new \App\Http\Controllers\Api\RMAController)->show(1)->getData(true);
+        $this->assertSame([], $rma['claim_details']['reasons']);
+        $this->assertSame("Catatan lama\nBaris kedua", $rma['claim_details']['notes']);
+        $this->assertNull($rma['claim_summary']['coverage_end_date']);
+        $this->assertSame('LEGACY-SN', $rma['claim_summary']['serial_number']);
+        $claim = new \App\Models\RMA(['warranty_claim_flow' => true, 'notes' => "Claim Reason:\n- Power issues"]);
+        $this->assertSame('power', $claim->claim_details['reasons'][0]['code']);
+        $this->assertNull($claim->claim_details['notes']);
+    }
+
     public function test_warranty_claim_and_normal_inspection_create_return_delivery_without_deducting_stock(): void
     {
-        $this->actingAs(new \App\Models\User(['id' => 1, 'role' => 'superadmin']));
+        \Illuminate\Support\Facades\Storage::fake('public');
+        $this->actingAs(new \App\Models\User(['id' => 1, 'email' => 'fixture@example.test', 'role' => 'superadmin']));
         DB::table('products')->insert(['id' => 1, 'title' => 'Router', 'stock' => 0]);
         DB::table('sales')->insert(['id' => 1, 'status' => 'completed', 'customer_name' => 'Customer', 'sale_date' => now()->toDateString()]);
         DB::table('sale_items')->insert(['id' => 1, 'sale_id' => 1, 'product_id' => 1, 'quantity' => 1]);
         DB::table('warranties')->insert(['id' => 1, 'sale_id' => 1, 'product_id' => 1, 'serial_number' => 'OLD-1', 'status' => 'active', 'warranty_period_months' => 12]);
         $controller = new \App\Http\Controllers\Api\WarrantyClaimController;
-        $response = $controller->store(Request::create('/api/warranties/1/claim', 'POST', ['issue_date' => now()->toDateString(), 'notes' => 'Tidak menyala']), 1);
+        $response = $controller->store($this->claimRequest(['notes' => 'Tidak menyala']), 1);
         $this->assertSame(201, $response->status());
         $id = $response->getData()->id;
         $this->assertSame('pending', $response->getData()->status);
@@ -512,12 +1254,13 @@ class DeliveryRequestsTest extends TestCase
 
     public function test_claim_rejects_duplicate_active_claims_and_inactive_warranties(): void
     {
+        \Illuminate\Support\Facades\Storage::fake('public');
         DB::table('products')->insert(['id' => 1, 'title' => 'Router']);
         DB::table('sales')->insert(['id' => 1, 'status' => 'completed', 'customer_name' => 'Customer', 'sale_date' => now()->toDateString()]);
         DB::table('sale_items')->insert(['sale_id' => 1, 'product_id' => 1, 'quantity' => 1]);
         DB::table('warranties')->insert(['id' => 1, 'sale_id' => 1, 'product_id' => 1, 'serial_number' => 'SN-1', 'status' => 'active', 'end_date' => now()->addYear()->toDateString()]);
         $controller = new \App\Http\Controllers\Api\WarrantyClaimController;
-        $request = Request::create('/api/warranties/1/claim', 'POST', ['issue_date' => now()->toDateString(), 'notes' => 'Keluhan']);
+        $request = $this->claimRequest(['notes' => 'Keluhan']);
         $this->assertSame(201, $controller->store($request, 1)->status());
         foreach (['duplicate', 'void'] as $case) {
             if ($case === 'void') DB::table('warranties')->where('id', 1)->update(['status' => 'void']);
@@ -665,7 +1408,7 @@ class DeliveryRequestsTest extends TestCase
     public function test_transfer_serial_entry_syncs_project_and_delivery_note_without_moving_stock(): void
     {
         $this->seedProjectShipment(); $transfer = $this->requestProjectGoods();
-        $this->actingAs(new \App\Models\User(['role' => 'staff']), 'sanctum');
+        $this->actingAs(new \App\Models\User(['email' => 'fixture@example.test', 'role' => 'staff']), 'sanctum');
         $url = '/api/stock-transfers/'.$transfer->id.'/serials';
         $this->postJson($url, ['serial_numbers' => ['  UNIT-001 ', 'UNIT-002']])->assertOk()
             ->assertJsonPath('serial_numbers', ['UNIT-001', 'UNIT-002']);
@@ -689,10 +1432,10 @@ class DeliveryRequestsTest extends TestCase
         $this->seedProjectShipment(); $transfer = $this->requestProjectGoods();
         \App\Models\ProjectInvestmentItem::create(['project_investment_id' => 1, 'product_id' => 1, 'quantity' => 1, 'serial_numbers' => ['OTHER-1']]);
         $url = '/api/stock-transfers/'.$transfer->id.'/serials';
-        $this->actingAs(new \App\Models\User(['role' => 'staff']), 'sanctum');
+        $this->actingAs(new \App\Models\User(['email' => 'fixture@example.test', 'role' => 'staff']), 'sanctum');
         $this->postJson($url, ['serial_numbers' => ['other-1', 'NEW-2']])->assertUnprocessable();
         $this->assertSame(['MAN-1', 'MAN-2'], $transfer->fresh()->serial_numbers);
-        $this->actingAs(new \App\Models\User(['role' => 'viewer']), 'sanctum');
+        $this->actingAs(new \App\Models\User(['email' => 'fixture@example.test', 'role' => 'viewer']), 'sanctum');
         $this->postJson($url, ['serial_numbers' => ['NEW-1', 'NEW-2']])->assertForbidden();
     }
 
@@ -700,7 +1443,7 @@ class DeliveryRequestsTest extends TestCase
     {
         $this->seedProjectShipment();
         $transfer = \App\Models\StockTransfer::create(['product_id' => 1, 'quantity' => 1, 'from_warehouse_id' => 1, 'to_warehouse_id' => 2, 'status' => 'pending']);
-        $this->actingAs(new \App\Models\User(['role' => 'staff']), 'sanctum');
+        $this->actingAs(new \App\Models\User(['email' => 'fixture@example.test', 'role' => 'staff']), 'sanctum');
         $this->postJson('/api/stock-transfers/'.$transfer->id.'/serials', ['serial_numbers' => ['GENERAL-1']])->assertOk()->assertJsonPath('serial_numbers', ['GENERAL-1']);
         $this->assertSame(0, DB::table('stock_transactions')->count());
     }
@@ -806,7 +1549,7 @@ class DeliveryRequestsTest extends TestCase
     public function test_project_material_prices_audit_and_manual_receipt(): void
     {
         $this->seedProjectShipment();
-        $this->actingAs(new \App\Models\User(['role' => 'staff']), 'sanctum');
+        $this->actingAs(new \App\Models\User(['email' => 'fixture@example.test', 'role' => 'staff']), 'sanctum');
         $base = '/api/project-investments/1/materials';
         $this->postJson($base, ['name' => 'Rack', 'quantity_planned' => 2])->assertUnprocessable()->assertJsonValidationErrors('unit_price');
         $response = $this->postJson($base, ['name' => 'Rack', 'quantity_planned' => 2, 'unit_price' => 150, 'unit' => 'pcs'])->assertCreated();
@@ -1024,6 +1767,60 @@ class DeliveryRequestsTest extends TestCase
         $this->assertSame('Lama', DB::table('sales')->value('customer_name'));
         $this->assertEquals(100, DB::table('sale_items')->value('unit_price'));
         $this->assertEquals(200, DB::table('sales')->value('grand_total'));
+    }
+
+    public function test_bulk_serial_import_generates_collision_free_warranty_codes_for_large_batches(): void
+    {
+        $this->inspectionUser('admin');
+        Schema::table('warranties', fn (Blueprint $table) => $table->unique('warranty_code'));
+        $delivery = $this->serialDeliveryFixture(150);
+        $export = new \App\Exports\DeliverySerialTemplate($delivery, [1 => 125]);
+        $rows = $export->array();
+        $sheet = new \PhpOffice\PhpSpreadsheet\Spreadsheet();
+        $active = $sheet->getActiveSheet();
+        $active->fromArray([$export->headings(), ...$rows]);
+        foreach (range(2, 151) as $index) {
+            $active->setCellValueExplicit('F'.$index, 'H660GM-A-SN-'.($index - 1), \PhpOffice\PhpSpreadsheet\Cell\DataType::TYPE_STRING);
+        }
+        $path = tempnam(sys_get_temp_dir(), 'bulk-serial-').'.xlsx';
+        try {
+            (new \PhpOffice\PhpSpreadsheet\Writer\Xlsx($sheet))->save($path);
+            $uploaded = new \Illuminate\Http\UploadedFile($path, 'serials.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', null, true);
+            $response = $this->post('/api/deliveries/'.$delivery->id.'/import-serials', ['file' => $uploaded], ['Accept' => 'application/json']);
+            $response->assertOk()->assertJsonPath('imported_count', 150)->assertJsonPath('warranties_created', 150);
+            $this->assertSame(150, DB::table('warranties')->count());
+            $this->assertSame(150, DB::table('warranties')->distinct()->count('warranty_code'));
+        } finally {
+            @unlink($path);
+        }
+    }
+
+    public function test_warranty_sales_endpoint_and_delivery_note_exclude_non_database_items_from_warranty_and_sn_lists(): void
+    {
+        $this->inspectionUser('admin');
+        DB::table('products')->insert(['id' => 1, 'title' => 'H660GM-A', 'sku' => 'H660']);
+        DB::table('sales')->insert([
+            ['id' => 1, 'invoice_number' => 'INV-MIXED', 'status' => 'pending', 'sale_date' => '2026-11-28'],
+            ['id' => 2, 'invoice_number' => 'INV-MANUAL-ONLY', 'status' => 'pending', 'sale_date' => '2026-11-28'],
+        ]);
+        DB::table('sale_items')->insert([
+            ['sale_id' => 1, 'product_id' => 1, 'quantity' => 125, 'description' => null],
+            ['sale_id' => 1, 'product_id' => null, 'quantity' => 1, 'description' => 'Rack 42 u'],
+            ['sale_id' => 1, 'product_id' => null, 'quantity' => 250, 'description' => 'Kabel FO 24 Core'],
+            ['sale_id' => 2, 'product_id' => null, 'quantity' => 1, 'description' => 'Jasa Instalasi'],
+        ]);
+        DB::table('project_investments')->insert(['id' => 1, 'project_code' => 'PRJ-1', 'client_name' => 'Client']);
+        DB::table('project_materials')->insert(['id' => 1, 'project_investment_id' => 1, 'name' => 'Kabel FO 24 Core', 'quantity_planned' => 250]);
+
+        $warrantySales = $this->getJson('/api/sales?include_warranty_status=1')->assertOk()->json('data');
+        $this->assertCount(1, $warrantySales, 'Sales with only non-database items must not appear in warranty list');
+        $this->assertSame('INV-MIXED', $warrantySales[0]['invoice_number']);
+        $this->assertCount(1, $warrantySales[0]['items'], 'Non-database items must be excluded from warranty sale items');
+        $this->assertSame(1, (int) $warrantySales[0]['items'][0]['product_id']);
+
+        $materialNote = $this->getJson('/api/delivery-requests/material-1/print-data')->assertOk()->json();
+        $this->assertNull($materialNote['items'][0]['product_id']);
+        $this->assertSame('Kabel FO 24 Core', $materialNote['items'][0]['product']);
     }
 
     public function test_lending_shipping_status_is_separate_from_borrowing_status(): void

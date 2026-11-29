@@ -34,14 +34,14 @@
             <h1 
               v-if="currentSlide.title" 
               class="text-4xl md:text-6xl font-bold text-white mb-4 animate-fadeInUp"
-              v-html="currentSlide.title"
+              v-html="sanitizeHtml(currentSlide.title)"
             ></h1>
             
             <!-- Subtitle -->
             <p 
               v-if="currentSlide.subtitle" 
               class="text-xl md:text-2xl text-white/90 mb-8 animate-fadeInUp"
-              v-html="currentSlide.subtitle"
+              v-html="sanitizeHtml(currentSlide.subtitle)"
             ></p>
             
             <!-- CTA Button -->
@@ -88,6 +88,7 @@
 </template>
 
 <script setup>
+import { sanitizeHtml } from '../../utils/sanitizeHtml';
 import { uiText } from '../../utils/uiText';
 
 import { ref, computed, onMounted, onUnmounted } from 'vue'

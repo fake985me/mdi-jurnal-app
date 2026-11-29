@@ -12,11 +12,33 @@ use Illuminate\Support\Facades\Validator;
 class PublicProductController extends Controller
 {
     /**
+     * Hide internal timestamps from relationships in guest responses.
+     */
+    private function hideGuestRelationTimestamps(PublicProduct $product): void
+    {
+        foreach ($product->productCategories as $productCategory) {
+            $productCategory->makeHidden(['created_at', 'updated_at']);
+
+            if ($productCategory->category) {
+                $productCategory->category->makeHidden(['created_at', 'updated_at']);
+            }
+
+            if ($productCategory->subCategory) {
+                $productCategory->subCategory->makeHidden(['created_at', 'updated_at']);
+            }
+        }
+    }
+    /**
      * Display a listing of public products
      */
     public function index(Request $request)
     {
         $query = PublicProduct::with(['productCategories.category', 'productCategories.subCategory']);
+
+        // Guest hanya boleh melihat produk aktif.
+        if ($request->is('api/guest/*')) {
+            $query->active();
+        }
 
         // Filter by category (supports both legacy string and new pivot table)
         if ($request->filled('category_id')) {
@@ -61,16 +83,33 @@ class PublicProductController extends Controller
         // Order by sort_order and created_at
         $query->ordered();
 
-        // Paginate results
-        $perPage = $request->get('per_page', 15);
+        // Batasi pagination agar tidak bisa meminta data berlebihan.
+        $perPage = min(200, max(1, (int) $request->input('per_page', 15)));
         $products = $query->paginate($perPage);
+
+        // Guest pagination must not expose a local origin URL.
+        if ($request->is('api/guest/public-products')) {
+            $products->withPath('/api/guest/public-products');
+        }
 
         // Append category_pairs to each product
         /** @var \Illuminate\Pagination\LengthAwarePaginator $products */
-        $products->through(function ($product) {
-            $product->append('category_pairs');
+        $products->through(function ($product) use ($request) {
+        $product->append('category_pairs');
+
+        if ($request->is('api/guest/*')) {
+            $product->makeHidden([
+                'stock',
+                'is_active',
+                'sort_order',
+                'created_at',
+                'updated_at',
+            ]);
+            $this->hideGuestRelationTimestamps($product);
+        }
+
             return $product;
-        });
+            });
 
         return response()->json($products);
     }
@@ -124,16 +163,36 @@ class PublicProductController extends Controller
      */
     public function show($id)
     {
-        $product = PublicProduct::with(['productCategories.category', 'productCategories.subCategory'])
-            ->find($id);
+        $query = PublicProduct::with([
+                'productCategories.category',
+                'productCategories.subCategory'
+        ]);
+
+        // Guest hanya boleh melihat produk aktif.
+        if (request()->is('api/guest/*')) {
+                $query->active();
+        }
+
+        $product = $query->find($id);
 
         if (!$product) {
-            return response()->json([
-                'message' => 'Product not found'
-            ], 404);
+                return response()->json([
+                        'message' => 'Product not found'
+                ], 404);
         }
 
         $product->append('category_pairs');
+
+        if (request()->is('api/guest/*')) {
+            $product->makeHidden([
+                'stock',
+                'is_active',
+                'sort_order',
+                'created_at',
+                'updated_at',
+            ]);
+            $this->hideGuestRelationTimestamps($product);
+        }
 
         return response()->json($product);
     }

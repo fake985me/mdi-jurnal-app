@@ -13,6 +13,7 @@ class ProjectMaterial extends Model
         'project_investment_id',
         'name',
         'unit',
+        'is_service',
         'specification',
         'quantity_planned',
         'quantity_ordered',
@@ -28,6 +29,7 @@ class ProjectMaterial extends Model
     ];
 
     protected $casts = [
+        'is_service' => 'boolean',
         'quantity_planned' => 'integer',
         'quantity_ordered' => 'integer',
         'quantity_received' => 'integer',

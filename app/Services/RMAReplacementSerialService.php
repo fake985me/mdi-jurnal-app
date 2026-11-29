@@ -7,9 +7,9 @@ use Illuminate\Support\Facades\DB;
 
 class RMAReplacementSerialService
 {
-    public function replace(RMAShipment $shipment, array $serials): void
+    public function replace(RMAShipment $shipment, array $serials, ?array $productNumbers = null): void
     {
-        DB::transaction(function () use ($shipment, $serials) {
+        DB::transaction(function () use ($shipment, $serials, $productNumbers) {
             $locked = RMAShipment::whereKey($shipment->id)->lockForUpdate()->firstOrFail();
             $rma = RMA::whereKey($locked->rma_id)->lockForUpdate()->firstOrFail();
             if ($locked->status === 'cancelled' || (!$rma->replacement_requested && $rma->resolution !== 'replace')) {
@@ -30,6 +30,10 @@ class RMAReplacementSerialService
                 throw new \RuntimeException('Jumlah SN barang retur harus sesuai jumlah SN pengganti.');
             }
             $map = array_combine(array_map('strtolower', $previous), $serials);
+            $numbers = $productNumbers === null
+                ? ShipmentProductNumbers::forSerials($locked->serial_numbers ?? [], $locked->product_numbers, $serials)
+                : ShipmentProductNumbers::normalize($productNumbers, $locked->quantity);
+            $numberMap = array_combine(array_map('strtolower', $serials), $numbers);
             foreach ($serials as $serial) {
                 $exists = Warranty::where('product_id', $locked->product_id)->where('serial_number', $serial)
                     ->whereNotIn('serial_number', $previous)->exists();
@@ -42,14 +46,19 @@ class RMAReplacementSerialService
             foreach (DeliveryItem::whereIn('delivery_id', $deliveryIds)->where('product_id', $locked->product_id)->lockForUpdate()->get() as $item) {
                 $old = $this->split($item->serial_number);
                 $updated = array_map(fn ($sn) => $map[strtolower($sn)] ?? $sn, $old);
-                if ($old !== $updated) $item->update(['serial_number' => implode(', ', $updated)]);
+                $attributes = $old !== $updated ? ['serial_number' => implode(', ', $updated), 'product_number' => null] : [];
+                if (count($updated) === 1 && array_key_exists(strtolower($updated[0]), $numberMap)) $attributes['product_number'] = $numberMap[strtolower($updated[0])];
+                if ($attributes) $item->update($attributes);
+            }
+            foreach (Delivery::whereIn('id', $deliveryIds)->get() as $affectedDelivery) {
+                app(ProjectSaleSyncService::class)->syncSerialsFromDelivery($affectedDelivery);
             }
             foreach (Warranty::where('sale_id', $rma->sale_id)->where('product_id', $locked->product_id)->lockForUpdate()->get() as $warranty) {
                 $old = $this->split($warranty->serial_number);
                 $updated = array_map(fn ($sn) => $map[strtolower($sn)] ?? $sn, $old);
                 if ($old !== $updated) $warranty->update(['serial_number' => implode(', ', $updated)]);
             }
-            $locked->update(['serial_numbers' => $serials]);
+            $locked->update(['serial_numbers' => $serials, 'product_numbers' => $numbers, 'damaged_serial_numbers' => $locked->damaged_serial_numbers ?: $returned]);
             app(ReturnedInventoryService::class)->register('rma', $rma->id, $rma->rma_code, $rma->product_id, $rma->quantity, $returned, $rma->condition);
             $rma->update([
                 'warranty_id' => $warrantyId ?? $rma->warranty_id,
@@ -57,6 +66,7 @@ class RMAReplacementSerialService
                 'serial_number' => implode(', ', $serials),
             ]);
             $shipment->setAttribute('serial_numbers', $serials);
+            $shipment->setAttribute('product_numbers', $numbers);
         });
     }
 

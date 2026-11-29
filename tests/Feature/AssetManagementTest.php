@@ -12,10 +12,11 @@ class AssetManagementTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        config(['access.allowed_emails' => ['fixture@example.test']]);
         config(['database.default' => 'sqlite', 'database.connections.sqlite.database' => ':memory:']);
         DB::purge('sqlite');
         $this->travelTo(now()->setDate(2026, 10, 20));
-        foreach (['users' => ['name', 'role'], 'products' => ['title', 'sku', 'category', 'brand', 'deleted_at'],
+        foreach (['users' => ['name', 'email', 'role'], 'products' => ['title', 'sku', 'category', 'brand', 'deleted_at'],
             'purchases' => ['po_number', 'status', 'received_date', 'order_date'],
             'purchase_items' => ['purchase_id', 'product_id', 'quantity', 'unit_price']] as $name => $columns) {
             Schema::create($name, function (Blueprint $table) use ($columns) {
@@ -24,7 +25,7 @@ class AssetManagementTest extends TestCase
         }
         (require database_path('migrations/2025_12_14_000001_create_assets_table.php'))->up();
         (require database_path('migrations/2026_10_20_000002_add_asset_depreciation_management.php'))->up();
-        DB::table('users')->insert(['id' => 1, 'name' => 'Asset Tester', 'role' => 'staff']);
+        DB::table('users')->insert(['id' => 1, 'name' => 'Asset Tester', 'email' => 'fixture@example.test', 'role' => 'staff']);
         $this->actingAs(User::find(1), 'sanctum');
     }
 
@@ -48,6 +49,20 @@ class AssetManagementTest extends TestCase
         $this->postJson("/api/assets/$id/depreciate", ['as_of' => '2026-10-20'])->assertOk()->assertJsonPath('posted', 0);
         $this->assertSame(9, DB::table('asset_depreciations')->count());
         $this->postJson("/api/assets/$id/depreciate", ['as_of' => '2026-10-31'])->assertUnprocessable();
+    }
+
+    public function test_november_laptop_stays_at_cost_until_month_end_then_posts_one_period(): void
+    {
+        $this->travelTo(now()->setDate(2026, 11, 25));
+        $id = $this->createAsset(['purchase_price' => 18000000, 'purchase_date' => '2026-11-19',
+            'depreciation_start_date' => '2026-11-24', 'useful_life_months' => 36, 'residual_value' => 400000])['id'];
+        $this->postJson("/api/assets/$id/depreciate", ['as_of' => '2026-11-25'])->assertOk()->assertJsonPath('posted', 0)
+            ->assertJsonPath('asset.accumulated_depreciation', '0.00')->assertJsonPath('asset.current_value', '18000000.00');
+        $this->travelTo(now()->setDate(2026, 11, 30));
+        $this->postJson("/api/assets/$id/depreciate", ['as_of' => '2026-11-30'])->assertOk()->assertJsonPath('posted', 1)
+            ->assertJsonPath('asset.accumulated_depreciation', '488888.89')->assertJsonPath('asset.current_value', '17511111.11');
+        $this->getJson('/api/assets')->assertOk()->assertJsonPath('summary.depreciation', 488888.89)->assertJsonPath('summary.book_value', 17511111.11);
+        $this->postJson("/api/assets/$id/depreciate", ['as_of' => '2026-11-30'])->assertOk()->assertJsonPath('posted', 0);
     }
 
     public function test_fractional_rounding_ends_at_residual_and_financial_history_is_locked(): void
@@ -110,7 +125,7 @@ class AssetManagementTest extends TestCase
     public function test_viewer_can_read_but_cannot_change_asset_values(): void
     {
         $id = $this->createAsset()['id'];
-        $this->actingAs(new User(['role' => 'viewer']), 'sanctum');
+        $this->actingAs(new User(['email' => 'fixture@example.test', 'role' => 'viewer']), 'sanctum');
         $this->getJson("/api/assets/$id")->assertOk();
         $this->postJson("/api/assets/$id/depreciate", ['as_of' => '2026-09-30'])->assertForbidden();
         $this->postJson("/api/assets/$id/dispose", ['disposal_date' => '2026-10-15', 'disposal_proceeds' => 0, 'disposal_reason' => 'Test'])->assertForbidden();

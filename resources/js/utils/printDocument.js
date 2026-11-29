@@ -63,7 +63,7 @@ export async function waitForPrintAssets(root) {
 }
 
 // All print actions use a snapshot of a rendered Vue component.
-export async function printVueDocument(source, { printWindow, title, pageSize = 'A4', margin = '14mm', buttonLabel }) {
+export async function printVueDocument(source, { printWindow, title, pageSize = 'A4', margin = '14mm', buttonLabel, printStyles = '', repeatingHeader, repeatingFooter }) {
   await waitForPrintAssets(source);
   if (printWindow.closed) return;
   const doc = printWindow.document;
@@ -71,8 +71,22 @@ export async function printVueDocument(source, { printWindow, title, pageSize = 
   doc.title = title;
   const style = doc.createElement('style');
   style.textContent = '@page { size: ' + pageSize + '; margin: ' + margin + '; } body { margin: 0; background: white; } @media print { .document-print-toolbar { display: none !important; } }';
+  style.textContent += printStyles;
   doc.head.append(style);
-  doc.body.replaceChildren(createPrintSnapshot(source, doc));
+  const snapshot = createPrintSnapshot(source, doc);
+  // Table header/footer groups repeat when the document spans printed sheets.
+  const header = repeatingHeader ? snapshot.querySelector(repeatingHeader) : null;
+  const footer = repeatingFooter ? snapshot.querySelector(repeatingFooter) : null;
+  if (header || footer) {
+    const frame = doc.createElement('table');
+    frame.className = 'document-page-frame';
+    if (header) frame.createTHead().insertRow().insertCell().append(header);
+    if (footer) frame.createTFoot().insertRow().insertCell().append(footer);
+    frame.createTBody().insertRow().insertCell().append(snapshot);
+    doc.body.replaceChildren(frame);
+  } else {
+    doc.body.replaceChildren(snapshot);
+  }
   const toolbar = doc.createElement('div');
   toolbar.className = 'document-print-toolbar';
   toolbar.style.cssText = 'padding:12px;text-align:center;background:#e2e8f0;position:sticky;top:0;z-index:1';

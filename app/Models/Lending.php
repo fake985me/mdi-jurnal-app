@@ -16,6 +16,8 @@ class Lending extends Model
         'borrower_contact',
         'borrower_organization',
         'quantity',
+        'serial_numbers',
+        'product_numbers',
         'lending_date',
         'expected_return_date',
         'actual_return_date',
@@ -26,6 +28,8 @@ class Lending extends Model
 
     protected $casts = [
         'quantity' => 'integer',
+        'serial_numbers' => 'array',
+        'product_numbers' => 'array',
         'lending_date' => 'date',
         'expected_return_date' => 'date',
         'actual_return_date' => 'date',

@@ -13,10 +13,11 @@ class ExpensesTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+        config(['access.allowed_emails' => ['fixture@example.test']]);
         config(['database.default' => 'sqlite', 'database.connections.sqlite.database' => ':memory:']);
         DB::purge('sqlite');
         Storage::fake('local');
-        Schema::create('users', function (Blueprint $table) { $table->id(); $table->string('name'); $table->string('role'); $table->timestamps(); });
+        Schema::create('users', function (Blueprint $table) { $table->id(); $table->string('name'); $table->string('email'); $table->string('role'); $table->timestamps(); });
         Schema::create('bank_accounts', function (Blueprint $table) {
             $table->id(); $table->string('bank_name'); $table->string('account_name')->nullable(); $table->string('account_number');
             $table->string('currency')->default('IDR'); $table->boolean('is_active')->default(true); $table->boolean('is_default')->default(false);
@@ -30,7 +31,7 @@ class ExpensesTest extends TestCase
             $table->unsignedBigInteger('user_id')->nullable(); $table->timestamps();
         });
         (require database_path('migrations/2026_10_20_000001_create_expenses_tables.php'))->up();
-        DB::table('users')->insert(['id' => 1, 'name' => 'Expense Tester', 'role' => 'staff']);
+        DB::table('users')->insert(['id' => 1, 'name' => 'Expense Tester', 'email' => 'fixture@example.test', 'role' => 'staff']);
         DB::table('bank_accounts')->insert(['id' => 1, 'bank_name' => 'Test Bank', 'account_number' => '123', 'initial_balance' => 1000]);
         $this->actingAs(User::find(1), 'sanctum');
     }
@@ -134,7 +135,7 @@ class ExpensesTest extends TestCase
         DB::table('bank_accounts')->where('id', 1)->update(['is_active' => false]);
         $this->postJson('/api/expenses', $this->payload(['status' => 'paid', 'bank_account_id' => 1, 'payment_date' => '2026-10-20', 'method' => 'cash']))->assertUnprocessable();
         $this->assertSame(0, DB::table('expenses')->count());
-        $this->actingAs(new User(['role' => 'viewer']), 'sanctum');
+        $this->actingAs(new User(['email' => 'fixture@example.test', 'role' => 'viewer']), 'sanctum');
         $this->getJson('/api/expenses')->assertOk();
         $this->postJson('/api/expenses', $this->payload())->assertForbidden();
         $this->postJson('/api/expense-categories', ['name' => 'Denied'])->assertForbidden();

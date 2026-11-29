@@ -6,10 +6,11 @@
       :to="item.to && !item.children ? item.to : undefined"
       :class="[
         'menu-item',
-        { 'active': isActive, 'has-children': item.children }
+        { 'active': isActive, 'has-children': item.children, 'justify-center px-0!': collapsed }
       ]"
-      :style="{ paddingLeft: `${depth * 1}rem` }"
-      @click="item.children ? toggleExpand() : null"
+      :title="collapsed ? $ui(item.name) : undefined"
+      :style="collapsed ? undefined : { paddingLeft: `${depth * 1 + 1}rem` }"
+      @click="item.children ? toggleExpand() : $emit('navigate')"
     >
       <!-- Icon -->
       <span v-if="item.icon && depth === 0" class="menu-icon">
@@ -65,6 +66,8 @@ const props = defineProps({
     default: 0
   }
 })
+
+defineEmits(['navigate'])
 
 const route = useRoute()
 const isExpanded = ref(false)
@@ -319,6 +322,10 @@ const getIcon = (iconName) => {
   height: 1.5rem;
   margin-right: 0.75rem;
   flex-shrink: 0;
+}
+
+.justify-center .menu-icon {
+  margin-right: 0;
 }
 
 .menu-label {

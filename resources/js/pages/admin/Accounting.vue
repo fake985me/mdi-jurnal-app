@@ -1,7 +1,7 @@
 <template>
   <div class="space-y-6">
     <!-- Header -->
-    <div class="flex justify-between items-center">
+    <div class="flex flex-wrap justify-between items-center gap-3">
       <div>
         <h2 class="text-2xl font-bold bg-linear-to-r from-emerald-600 to-green-600 bg-clip-text text-transparent">
           {{ $t('pageTitles.Accounting') }}
@@ -165,7 +165,7 @@
         <p class="text-sm text-gray-500 mb-4">{{ editForm.payable_reference }}</p>
 
         <form @submit.prevent="savePayment" class="space-y-4">
-          <div class="grid grid-cols-2 gap-4">
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label class="block text-sm font-medium text-gray-700 mb-1">{{ $t('ui.payType') }}</label>
               <select v-model="editForm.payment_type" class="input">
@@ -199,7 +199,7 @@
               <label class="block text-sm font-medium text-gray-700 mb-1">{{ $t('ui.referenceNo') }}</label>
               <input v-model="editForm.reference_number" class="input" />
             </div>
-            <div class="col-span-2">
+            <div class="sm:col-span-2">
               <label class="block text-sm font-medium text-gray-700 mb-1">{{ $t('pageTitles.BankAccounts') }}</label>
               <select v-model="editForm.bank_account_id" class="input">
                 <option :value="null">{{ $t('ui.noBankAccount') }}</option>
@@ -208,9 +208,9 @@
                 </option>
               </select>
             </div>
-            <div class="col-span-2 p-3 bg-amber-50 rounded-lg">
+            <div class="sm:col-span-2 p-3 bg-amber-50 rounded-lg">
               <label class="block text-sm font-medium text-amber-700 mb-2">{{ $t('ui.taxInformation') }}</label>
-              <div class="grid grid-cols-3 gap-3">
+              <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
                   <label class="block text-xs font-medium text-gray-600 mb-1">{{ $t('ui.taxType') }}</label>
                   <select v-model="editForm.tax_type" class="input text-sm">

@@ -131,7 +131,7 @@ class PaymentController extends Controller
                         for ($i = 0; $i < $item->quantity; $i++) {
                             \App\Models\Asset::create([
                                 'asset_code' => \App\Models\Asset::generateAssetCode(),
-                                'name' => $product->title ?? $product->name ?? 'Asset',
+                                'name' => $product->title ?? $product->name ?? $item->description ?? 'Asset',
                                 'product_id' => $item->product_id,
                                 'purchase_item_id' => $item->id,
                                 'category' => $product->category ?? null,
@@ -144,7 +144,7 @@ class PaymentController extends Controller
                                 'current_value' => $item->unit_price,
                             ]);
                         }
-                    } else {
+                    } elseif ($item->product_id) {
                         $stockService->addStock(
                             $item->product_id,
                             $item->quantity,
@@ -163,7 +163,7 @@ class PaymentController extends Controller
                 $stockService = $this->stockService;
                 foreach ($payable->items as $item) {
                     $itemIsForAsset = $item->is_for_asset ?? $payable->is_for_asset ?? false;
-                    if (!$itemIsForAsset) {
+                    if (!$itemIsForAsset && $item->product_id) {
                         $stockService->deductStock(
                             $item->product_id,
                             $item->quantity,
@@ -382,7 +382,15 @@ class PaymentController extends Controller
 
     public function show(Payment $payment)
     {
-        return response()->json($payment->load(['payable', 'user']));
+        $payment->load(['payable', 'user', 'bankAccount']);
+        if ($payment->payable instanceof Purchase || $payment->payable instanceof Sale) {
+            $payment->payable->load('items.product');
+        }
+        $payment->setAttribute('payable_type_label', $this->reversePayableMap()[$payment->payable_type] ?? $payment->payable_type);
+        $payment->setAttribute('payable_reference', $payment->payable ? $this->getPayableLabel($payment->payable) : null);
+        $payment->setAttribute('payable_party', $this->getPayableParty($payment->payable));
+
+        return response()->json($payment);
     }
 
     public function update(Request $request, Payment $payment)

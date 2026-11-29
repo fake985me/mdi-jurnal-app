@@ -47,9 +47,18 @@ class SaleController extends Controller
     public function index(Request $request)
     {
         try {
-            $query = Sale::with(['salesPerson', 'user', 'items.product', 'delivery', 'warehouse', 'customer']);
+            $query = Sale::with(['salesPerson', 'user', 'items.product', 'delivery', 'warehouse', 'customer', 'payments', 'invoice']);
             if ($request->boolean('include_warranty_status')) {
-                $query->with(['invoice', 'warranties', 'rmas', 'delivery.items.product']);
+                $query->with([
+                    'items' => fn ($q) => $q->whereNotNull('product_id')->with('product'),
+                    'invoice',
+                    'warranties',
+                    'rmas',
+                    'delivery.items' => fn ($q) => $q->whereNotNull('product_id')->with('product'),
+                ])->where(function ($q) {
+                    $q->whereHas('items', fn ($iq) => $iq->whereNotNull('product_id'))
+                      ->orWhereHas('warranties');
+                });
             }
 
             // Filter by status
@@ -70,12 +79,14 @@ class SaleController extends Controller
                 $search = $request->search;
                 $query->where(function($q) use ($search) {
                     $q->where('invoice_number', 'like', "%{$search}%")
-                      ->orWhere('customer_name', 'like', "%{$search}%");
+                      ->orWhere('customer_name', 'like', "%{$search}%")
+                      ->orWhereHas('salesPerson', fn ($sales) => $sales->where('name', 'like', "%{$search}%"));
                 });
             }
 
             $sales = $query->orderBy('created_at', 'desc')
                 ->paginate($request->per_page ?? 15);
+            $sales->through(fn ($sale) => app(\App\Services\SalePaymentStatus::class)->append($sale));
 
             return response()->json($sales);
         } catch (\Exception $e) {
@@ -83,8 +94,6 @@ class SaleController extends Controller
             \Log::error('Stack trace: ' . $e->getTraceAsString());
             return response()->json([
                 'message' => 'Error loading sales',
-                'error' => $e->getMessage(),
-                'trace' => config('app.debug') ? $e->getTraceAsString() : null
             ], 500);
         }
     }
@@ -267,6 +276,8 @@ class SaleController extends Controller
 
     public function update(Request $request, $id)
     {
+        $currentSale = Sale::findOrFail($id);
+        abort_if($currentSale->project_investment_id || $currentSale->sale_kind === 'service', 422, 'Dokumen ini tidak dapat diubah sebagai penjualan barang.');
         $validated = $request->validate([
             'status' => 'required|in:pending,completed,cancelled',
             'invoice_number' => 'sometimes|required|string|max:255|unique:sales,invoice_number,'.$id,
@@ -388,6 +399,7 @@ class SaleController extends Controller
     public function destroy($id)
     {
         $sale = Sale::with('items')->findOrFail($id);
+        abort_if($sale->project_investment_id || $sale->sale_kind === 'service', 422, 'Dokumen invoice atau project tidak dapat dihapus sebagai penjualan barang.');
 
         DB::beginTransaction();
         try {

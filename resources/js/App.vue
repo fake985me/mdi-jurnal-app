@@ -1,8 +1,12 @@
 <template>
-  <navbar v-if="isPublic" />
-  <router-view />
-  <customer-view v-if="isPublic" />
-  <AppFooter v-if="isPublic" />
+  <div :class="isPublic ? 'min-h-dvh flex flex-col pb-14 md:pb-0 max-w-full overflow-x-clip' : 'max-w-full overflow-x-clip'">
+    <navbar v-if="isPublic" />
+    <div :class="isPublic ? 'flex-1 min-w-0' : ''">
+      <router-view />
+    </div>
+    <customer-view v-if="isPublic" />
+    <AppFooter v-if="isPublic" />
+  </div>
 </template>
 
 <script setup>
@@ -20,7 +24,3 @@ const isPublic = computed(() => {
   return route.meta.public === true;
 });
 </script>
-
-<style>
-/* Removed height: 100% to allow sticky navbar to work properly */
-</style>

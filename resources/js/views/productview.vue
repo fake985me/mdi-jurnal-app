@@ -3,11 +3,11 @@
 
     <div class="max-w-7xl mx-auto py-8 px-4 lg:py-4 lg:px-6">
       <!-- Header -->
-      <div class="flex items-baseline justify-between border-b pb-2 pt-8 flex-wrap">
-        <h1 class="text-3xl font-bold tracking-tight text-gray-900">{{ $t('sales.product') }}</h1>
-        <div class="flex lg:space-x-2 sm:space-x-0 gap-1 mt-4 sm:mt-0">
+      <div class="flex items-baseline justify-between border-b pb-3 pt-4 flex-wrap gap-3">
+        <h1 class="text-2xl sm:text-3xl font-bold tracking-tight text-gray-900">{{ $t('sales.product') }}</h1>
+        <div class="flex flex-wrap gap-1.5">
           <button v-for="(tab, index) in tabs" :key="index" @click="switchTab(tab.title)" :class="[
-            'px-4 py-2 rounded text-sm font-medium',
+            'px-3.5 py-2 rounded text-sm font-medium',
             activeCategory === tab.title
               ? 'bg-blue-900 text-white'
               : 'bg-gray-200 text-gray-700 hover:bg-gray-400',
@@ -17,11 +17,11 @@
         </div>
       </div>
 
-      <div class="md:h-[800px] flex flex-col md:flex-row">
+      <div class="flex flex-col md:flex-row gap-6 pt-4">
         <!-- Sidebar Filter -->
-        <div class="mr-0 md:mr-8 mb-6 md:mb-0 pt-4">
+        <div class="w-full md:w-52 shrink-0">
           <aside>
-            <ul class="space-y-2 text-sm font-medium text-gray-900">
+            <ul class="flex md:flex-col flex-wrap gap-1.5 md:space-y-1 text-sm font-medium text-gray-900">
               <li :class="[
                 'cursor-pointer rounded px-3 py-2',
                 activeSubCategory === null
@@ -41,9 +41,9 @@
         </div>
 
         <!-- Grid Produk -->
-        <div class="flex-1 flex flex-col sm:flex-row flex-wrap -mb-4 -mx-2 pt-4">
-          <div class="lg:col-span-3">
-            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+        <div class="flex-1 min-w-0">
+          <div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-5">
               <div v-for="product in paginatedProducts" :key="product.id"
                 class="bg-white shadow-md rounded-xl hover:scale-105 duration-300 hover:shadow-xl">
                 <RouterLink :to="{

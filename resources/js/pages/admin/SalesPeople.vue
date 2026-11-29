@@ -1,7 +1,7 @@
 <template>
   <div class="space-y-6">
     <!-- Header -->
-    <div class="flex justify-between items-center">
+    <div class="flex flex-wrap justify-between items-center gap-3">
       <div>
         <h2 class="text-2xl font-bold bg-gradient-to-r from-indigo-600 to-blue-600 bg-clip-text text-transparent">{{ $t('ui.salesTeamManagement') }}</h2>
         <p class="text-sm text-gray-600 mt-1">{{ $t('ui.manageSalesPeopleAndCommissionRates') }}</p>
@@ -121,8 +121,8 @@
         <h3 class="text-2xl font-bold mb-6">{{ editingPerson ? $t('ui.editSalesStaff') : $t('ui.addNewSalesStaff') }}</h3>
         
         <form @submit.prevent="savePerson" class="space-y-4">
-          <div class="grid grid-cols-2 gap-4">
-            <div class="col-span-2">
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div class="sm:col-span-2">
               <label class="block text-sm font-medium text-gray-700 mb-1">{{ $t('ui.fullName') }}</label>
               <input v-model="form.name" required class="input" />
             </div>

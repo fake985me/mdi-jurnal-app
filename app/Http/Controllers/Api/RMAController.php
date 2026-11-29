@@ -9,6 +9,7 @@ use App\Models\SaleItem;
 use App\Models\Warranty;
 use App\Models\MSAProject;
 use App\Models\RMAShipment;
+use App\Models\DeliveryFulfillment;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -18,7 +19,7 @@ class RMAController extends Controller
     public function index(Request $request)
     {
         try {
-            $query = RMA::with(['warranty', 'product', 'user', 'shipment']);
+            $query = RMA::with(['warranty.product', 'sale.invoice', 'sale.delivery', 'product', 'user', 'shipment']);
 
             // Filter by status
             if ($request->has('status') && !empty($request->status)) {
@@ -37,11 +38,14 @@ class RMAController extends Controller
                     $q->where('rma_code', 'like', "%{$search}%")
                       ->orWhere('customer_name', 'like', "%{$search}%")
                       ->orWhere('serial_number', 'like', "%{$search}%");
+                    $q->orWhereHas('sale', fn ($sale) => $sale->where('invoice_number', 'like', "%{$search}%"));
                 });
             }
 
             $rmas = $query->orderBy('created_at', 'desc')
                 ->paginate($request->per_page ?? 15);
+
+            $this->addClaimContext($rmas->getCollection());
 
             return response()->json($rmas);
         } catch (\Exception $e) {
@@ -410,8 +414,26 @@ class RMAController extends Controller
 
     public function show($id)
     {
-        $rma = RMA::with(['warranty', 'product', 'user'])->findOrFail($id);
+        $rma = RMA::with(['warranty.product', 'sale.invoice', 'sale.delivery', 'product', 'user'])->findOrFail($id);
+        $this->addClaimContext(collect([$rma]));
         return response()->json($rma);
+    }
+
+    private function addClaimContext(\Illuminate\Support\Collection $rmas): void
+    {
+        $tracking = DeliveryFulfillment::whereIn('request_key', $rmas->map(fn ($rma) => 'sale-'.$rma->sale_id))
+            ->pluck('tracking_number', 'request_key');
+        foreach ($rmas as $rma) {
+            $rma->append('claim_details');
+            $rma->setAttribute('claim_summary', [
+                'customer_name' => $rma->customer_name,
+                'product_name' => $rma->product?->title,
+                'invoice_number' => $rma->sale?->invoice_number,
+                'serial_number' => $rma->returned_serial_number ?: $rma->serial_number,
+                'tracking_number' => $rma->sale?->delivery?->tracking_number ?: $tracking->get('sale-'.$rma->sale_id),
+                'coverage_end_date' => $rma->warranty?->coverageEndDate($rma->sale?->invoice?->invoice_date ?? $rma->sale?->sale_date)?->toDateString(),
+            ]);
+        }
     }
 
     public function update(Request $request, $id)
@@ -644,7 +666,11 @@ class RMAController extends Controller
                 ->map(fn ($id) => (int) $id)
                 ->all();
 
-            $sales = Sale::with(['items.product', 'warranties.product', 'invoice'])
+            $sales = Sale::with([
+                'items' => fn ($q) => $q->whereNotNull('product_id')->with('product'),
+                'warranties.product',
+                'invoice',
+            ])
                 ->whereHas('warranties')
                 ->orWhereHas('items', function ($q) {
                     // Also include sales whose items have active MSA

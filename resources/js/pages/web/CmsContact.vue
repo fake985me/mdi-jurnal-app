@@ -1,6 +1,6 @@
 <template>
   <div class="space-y-6">
-    <div class="flex justify-between items-center">
+    <div class="flex flex-wrap justify-between items-center gap-3">
       <h2 class="text-2xl font-bold text-gray-900">{{ $t('pageTitles.CmsContact') }}</h2>
       <button
         @click="showModal = true; editingItem = null"

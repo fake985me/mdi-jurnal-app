@@ -14,6 +14,17 @@ class CarouselController extends Controller
     public function index()
     {
         $slides = CarouselSlide::active()->get();
+
+        if (request()->is('api/guest/carousel-slides')) {
+                $slides->each(function ($slide) {
+                        $slide->makeHidden([
+                                'is_active',
+                                'created_at',
+                                'updated_at',
+                        ]);
+                });
+        }
+
         return response()->json($slides);
     }
 

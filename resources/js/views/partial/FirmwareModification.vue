@@ -8,16 +8,16 @@
 
     <main>
       <section class="cards text-gray-300 p-2">
-        <article class="card h-[280px] bg-gray-900 transform transition duration-500 hover:scale-125 hidden-none z-10">
+        <article class="card min-h-[260px] h-auto bg-gray-900 transform transition duration-300 hover:scale-[1.02] overflow-hidden z-10">
           <h2>{{ $t('ui.originalFirmware') }}</h2>
           <p>{{ $t('ui.noDedicatedTr069StatusPageOnOntWebGui') }}</p>
-          <img :src="firmwareOriImg" alt=""/>
+          <img :src="firmwareOriImg" alt="" class="w-full h-auto rounded-lg mt-2 object-contain"/>
         </article>
 
-        <article class="card h-[280px] bg-gray-900 transform transition duration-500 hover:scale-125 hidden-none z-5">
+        <article class="card min-h-[260px] h-auto bg-gray-900 transform transition duration-300 hover:scale-[1.02] overflow-hidden z-5">
           <h2>{{ $t('ui.modifiedFirmware') }}</h2>
           <p>{{ $t('ui.addedPageToViewTr069StatusPageOnOntWebGui') }}</p>
-          <img :src="firmwareCustomImg" alt=""/>
+          <img :src="firmwareCustomImg" alt="" class="w-full h-auto rounded-lg mt-2 object-contain"/>
         </article>
       </section>
 

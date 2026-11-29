@@ -1,8 +1,8 @@
 <template>
   <div class="space-y-6">
-    <div class="flex justify-between items-center">
+    <div class="flex flex-wrap justify-between items-center gap-3">
       <div>
-        <h2 class="text-2xl font-bold bg-gradient-to-r from-blue-600 to-indigo-600 bg-clip-text text-transparent">
+        <h2 v-if="!embedded" class="text-2xl font-bold bg-gradient-to-r from-blue-600 to-indigo-600 bg-clip-text text-transparent">
           {{ $t('pageTitles.RMAShipments') }}
         </h2>
         <p class="text-sm text-gray-600 mt-1">{{ $t('ui.permintaanShipmentDibuatOtomatisUntukRmaPenggantianStokBerkurangSaatPengirimanDikonfirmasi') }}</p>
@@ -119,7 +119,7 @@
             <p class="text-xs text-gray-500 mt-1">{{ $t('ui.hanyaRmaProcessedTanpaPermintaanShipmentYangSudahAda') }}</p>
           </div>
 
-          <div v-if="form.rma_id" class="grid grid-cols-2 gap-4">
+          <div v-if="form.rma_id" class="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label class="block text-sm font-medium text-gray-700 mb-1">{{ $t('sales.product') }}</label>
               <input :value="selectedRMA?.product?.title" disabled class="input bg-gray-100" />
@@ -205,7 +205,7 @@
         </div>
 
         <div v-if="selectedShipment" class="space-y-4">
-          <div class="grid grid-cols-2 gap-4">
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <p class="text-sm text-gray-500">{{ $t('ui.shipmentCode') }}</p>
               <p class="font-semibold">{{ selectedShipment.shipment_code }}</p>
@@ -259,10 +259,12 @@
 import { uiText } from '../../utils/uiText';
 
 import { ref, onMounted } from 'vue';
-import { useRouter } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 import api from '../../services/api';
+defineProps({embedded: {type: Boolean, default: false}});
 
 const router = useRouter();
+const route = useRoute();
 const shipments = ref({ data: [] });
 const processedRMAs = ref([]);
 const loading = ref(true);
@@ -275,8 +277,8 @@ const saving = ref(false);
 const error = ref('');
 
 const filters = ref({
-  search: '',
-  status: ''
+  search: typeof route.query.search === 'string' ? route.query.search : '',
+  status: typeof route.query.status === 'string' ? route.query.status : ''
 });
 
 const form = ref({

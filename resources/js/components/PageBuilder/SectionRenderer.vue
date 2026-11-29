@@ -87,7 +87,7 @@
     <!-- Stats Section -->
     <div v-else-if="section.section_type === 'stats'" :class="['py-20', section.settings?.background === 'gray' ? 'bg-gray-50' : 'bg-white']">
       <div class="max-w-7xl mx-auto px-4">
-        <div :class="`grid grid-cols-2 md:grid-cols-${section.settings?.columns || 4} gap-8`">
+        <div :class="`grid grid-cols-1 sm:grid-cols-2 md:grid-cols-${section.settings?.columns || 4} gap-6 sm:gap-8`">
           <div v-for="(stat, index) in section.content.stats" :key="index" class="text-center">
             <div class="text-5xl font-bold text-indigo-600 mb-2">{{ stat.number }}</div>
             <div class="text-gray-600">{{ $ui(stat.label) }}</div>

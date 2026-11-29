@@ -21,7 +21,7 @@
           />
         </div>
         <div>
-          <div v-html="content.body" class="prose prose-lg max-w-none"></div>
+          <div v-html="sanitizeHtml(content.body)" class="prose prose-lg max-w-none"></div>
         </div>
       </div>
 
@@ -33,13 +33,14 @@
           :alt="content.title || $t('ui.contentImage')"
           class="w-full rounded-lg shadow-md mb-8"
         />
-        <div v-html="content.body" class="prose prose-lg max-w-none"></div>
+        <div v-html="sanitizeHtml(content.body)" class="prose prose-lg max-w-none"></div>
       </div>
     </div>
   </section>
 </template>
 
 <script setup>
+import { sanitizeHtml } from '../../utils/sanitizeHtml';
 const props = defineProps({
   content: {
     type: Object,

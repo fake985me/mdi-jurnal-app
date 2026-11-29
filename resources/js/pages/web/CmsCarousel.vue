@@ -1,7 +1,7 @@
 <template>
     <div class="space-y-6">
         <!-- Header -->
-        <div class="flex justify-between items-center">
+        <div class="flex flex-wrap justify-between items-center gap-3">
             <h2 class="text-2xl font-bold text-gray-900">{{ $t('pageTitles.CmsCarousel') }}</h2>
             <button @click="showModal = true; editingItem = null"
                 class="px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 transition-colors">
@@ -93,7 +93,7 @@
                             placeholder="/assets/static/carousel/dasan.png" />
                     </div>
 
-                    <div class="grid grid-cols-2 gap-4">
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                         <div>
                             <label class="block text-sm font-medium text-gray-700 mb-1">{{ $t('ui.leftImageUrl') }}</label>
                             <input v-model="form.img_left"
@@ -106,7 +106,7 @@
                         </div>
                     </div>
 
-                    <div class="grid grid-cols-2 gap-4">
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                         <div>
                             <label class="block text-sm font-medium text-gray-700 mb-1">{{ $t('ui.midLeftImageUrl') }}</label>
                             <input v-model="form.mid_left"
@@ -119,7 +119,7 @@
                         </div>
                     </div>
 
-                    <div class="grid grid-cols-2 gap-4">
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                         <div>
                             <label class="block text-sm font-medium text-gray-700 mb-1">{{ $t('ui.displayOrder') }}</label>
                             <input v-model.number="form.order" type="number"

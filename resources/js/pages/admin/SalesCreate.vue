@@ -1,21 +1,82 @@
-<template>
+<template><div>
+  <section v-if="!isEditing && !isViewing && invoice.canCreate" class="card p-5 mb-6">
+    <h1 class="text-lg font-semibold text-gray-900">{{ $t('salesEntry.title') }}</h1>
+    <p class="text-sm text-gray-500 mt-1">{{ $t('salesEntry.subtitle') }}</p>
+    <div class="flex flex-wrap gap-3 mt-4">
+      <button type="button" @click="setTransactionKind('goods')" :aria-pressed="!invoiceMode" :disabled="saving || invoice.saving" :class="!invoiceMode ? 'bg-indigo-600 text-white' : 'bg-white text-gray-700 border border-gray-200'" class="rounded-xl px-5 py-3 text-sm font-semibold disabled:opacity-50">{{ $t('salesEntry.goods') }}</button>
+      <button type="button" @click="setTransactionKind('invoice')" :aria-pressed="invoiceMode" :disabled="saving || invoice.saving" :class="invoiceMode ? 'bg-indigo-600 text-white' : 'bg-white text-gray-700 border border-gray-200'" class="rounded-xl px-5 py-3 text-sm font-semibold disabled:opacity-50">{{ $t('salesEntry.invoice') }}</button>
+    </div>
+  </section>
+  <p v-if="!isEditing && !isViewing && !invoice.canCreate" role="alert" class="card p-6 text-red-700">{{ $t('projectCreate.readOnly') }}</p>
+  <template v-else-if="invoiceMode">
+  <div class="max-w-5xl mx-auto space-y-6">
+    <router-link :to="{ name: 'Sales' }" class="text-indigo-600 hover:underline">{{ invoice.t('salesBilling.back') }}</router-link>
+    <div><h1 class="text-2xl font-bold text-gray-900">{{ invoice.t('salesBilling.createInvoice') }}</h1><p class="mt-1 text-sm text-gray-500">{{ invoice.t('salesBilling.subtitle') }}</p></div>
+    <p v-if="!invoice.canCreate" role="alert" class="card p-6 text-red-700">{{ invoice.t('projectCreate.readOnly') }}</p>
+    <p v-else-if="invoice.loading" class="card p-8">{{ invoice.t('common.loading') }}</p>
+    <div v-else-if="invoice.loadError" role="alert" class="card p-6 text-red-700"><p>{{ invoice.loadError }}</p><button @click="invoice.loadOptions" class="btn-secondary mt-3">{{ invoice.t('projectsPage.retry') }}</button></div>
+    <form v-else @submit.prevent="invoice.submit" class="space-y-6">
+      <fieldset :disabled="invoice.saving" class="space-y-6 min-w-0">
+        <section class="card p-6 space-y-4">
+          <h2 class="text-lg font-semibold">{{ invoice.t('salesBilling.recipient') }}</h2>
+          <div class="flex flex-wrap gap-4 text-sm">
+            <label><input v-model="invoice.recipientMode" type="radio" name="recipient-mode" value="existing" /> {{ invoice.t('projectCreate.existingCustomer') }}</label>
+            <label><input v-model="invoice.recipientMode" type="radio" name="recipient-mode" value="manual" /> {{ invoice.t('salesBilling.otherRecipient') }}</label>
+          </div>
+          <label v-if="invoice.recipientMode === 'existing'" class="block text-sm">{{ invoice.t('projectCreate.selectCustomer') }}
+            <select v-model="invoice.form.customer_id" required @change="invoice.fillCustomer" name="customer_id" class="input mt-1"><option value="">{{ invoice.t('projectCreate.selectCustomer') }}</option><option v-for="customer in invoice.customers" :key="customer.id" :value="customer.id">{{ customer.name }}{{ customer.company ? ` — ${customer.company}` : '' }}</option></select>
+          </label>
+          <div class="grid sm:grid-cols-2 gap-4">
+            <label class="block text-sm">{{ invoice.t('projectCreate.customerName') }}<input v-model="invoice.form.customer_name" name="customer_name" required :readonly="invoice.recipientMode === 'existing'" class="input mt-1 read-only:bg-gray-50" maxlength="255" /></label>
+            <label class="block text-sm">{{ invoice.t('projectCreate.phone') }}<input v-model="invoice.form.customer_phone" name="customer_phone" :readonly="invoice.recipientMode === 'existing'" class="input mt-1 read-only:bg-gray-50" maxlength="50" /></label>
+            <label class="block text-sm">{{ invoice.t('projectCreate.email') }}<input v-model="invoice.form.customer_email" name="customer_email" type="email" :readonly="invoice.recipientMode === 'existing'" class="input mt-1 read-only:bg-gray-50" maxlength="255" /></label>
+            <label class="block text-sm">{{ invoice.t('projectCreate.customerAddress') }}<textarea v-model="invoice.form.customer_address" name="customer_address" :readonly="invoice.recipientMode === 'existing'" class="input mt-1 read-only:bg-gray-50" rows="2" maxlength="1000"></textarea></label>
+          </div>
+        </section>
+        <section class="card p-6 space-y-4">
+          <h2 class="text-lg font-semibold">{{ invoice.t('salesBilling.invoiceInformation') }}</h2>
+          <div class="grid sm:grid-cols-3 gap-4">
+            <label class="block text-sm">{{ invoice.t('salesBilling.invoiceDate') }}<input v-model="invoice.form.invoice_date" name="invoice_date" type="date" required class="input mt-1" /></label>
+            <label class="block text-sm">{{ invoice.t('salesBilling.dueDate') }}<input v-model="invoice.form.due_date" name="due_date" type="date" :min="invoice.form.invoice_date" required class="input mt-1" /></label>
+            <label class="block text-sm">{{ invoice.t('salesBilling.salesPerson') }}<select v-model="invoice.form.sales_person_id" name="sales_person_id" required class="input mt-1"><option value="">{{ invoice.t('projectCreate.selectSales') }}</option><option v-for="person in invoice.salesPeople" :key="person.id" :value="person.id">{{ person.name }}</option></select></label>
+          </div>
+          <p v-if="!invoice.salesPeople.length" class="text-sm text-amber-800">{{ invoice.t('projectCreate.noSales') }} <router-link to="/dashboard/sales-people" target="_blank" rel="noopener" class="underline">{{ invoice.t('projectCreate.manageSales') }}</router-link> <button type="button" @click="invoice.loadOptions" class="underline ml-2">{{ invoice.t('projectCreate.refreshOptions') }}</button></p>
+        </section>
+        <section class="card p-6 space-y-4">
+          <div class="flex flex-wrap justify-between items-center gap-3"><h2 class="text-lg font-semibold">{{ invoice.t('salesBilling.charges') }}</h2><button type="button" @click="invoice.addCharge" class="btn-secondary">{{ invoice.t('salesBilling.addCharge') }}</button></div>
+          <div v-for="(item, index) in invoice.form.items" :key="item.key" class="grid sm:grid-cols-[1fr_220px_auto] items-end gap-3 border-b pb-4">
+            <label class="block text-sm">{{ invoice.t('salesBilling.description') }} {{ index + 1 }}<input v-model="item.description" :name="`description-${index}`" required class="input mt-1" maxlength="500" /></label>
+            <label class="block text-sm">{{ invoice.t('salesBilling.amount') }}<input v-model.number="item.amount" :name="`amount-${index}`" type="number" min="0.01" max="9999999999.99" step="0.01" required class="input mt-1" /></label>
+            <button type="button" @click="invoice.form.items.splice(index, 1)" :disabled="invoice.form.items.length === 1" class="btn-secondary text-red-600 disabled:opacity-40">{{ invoice.t('projectCreate.remove') }}</button>
+          </div>
+          <p class="text-right font-semibold">{{ invoice.t('sales.total') }}: {{ invoice.currency(invoice.total) }}</p>
+          <label class="block text-sm">{{ invoice.t('projectCreate.notes') }}<textarea v-model="invoice.form.notes" name="notes" class="input mt-1" rows="3" maxlength="5000"></textarea></label>
+          <p class="rounded-lg bg-indigo-50 p-3 text-sm text-indigo-900">{{ invoice.t('salesBilling.noStockHint') }}</p>
+        </section>
+        <div v-if="invoice.error" role="alert" class="rounded-xl bg-red-50 p-4 text-red-700"><p>{{ invoice.error }}</p><ul class="mt-2 list-disc pl-5 text-sm"><li v-for="message in invoice.fieldErrors" :key="message">{{ message }}</li></ul></div>
+        <div class="flex flex-wrap justify-end gap-3"><router-link :to="{ name: 'Sales' }" class="btn-secondary">{{ invoice.t('common.cancel') }}</router-link><button type="submit" :disabled="invoice.saving" class="btn-primary">{{ invoice.t(invoice.saving ? 'salesBilling.saving' : 'salesBilling.save') }}</button></div>
+      </fieldset>
+    </form>
+  </div>
+</template>
+  <template v-else>
   <div class="space-y-6 animate-fade-in">
     <!-- Breadcrumb & Header -->
-    <div class="flex items-center justify-between">
-      <div class="flex items-center gap-3">
-        <button @click="$router.push({ name: 'Sales' })" class="p-2 hover:bg-gray-100 rounded-lg transition-colors">
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3 min-w-0">
+        <button @click="$router.push({ name: 'Sales' })" class="p-2 hover:bg-gray-100 rounded-lg transition-colors shrink-0">
           <span class="text-xl">←</span>
         </button>
-        <div>
+        <div class="min-w-0">
           <p class="text-xs text-indigo-600 font-medium cursor-pointer hover:underline" @click="$router.push({ name: 'Sales' })">
             {{ $t('labels.sale') }}
           </p>
-          <h2 class="text-2xl font-bold text-gray-900">
+          <h2 class="text-lg sm:text-2xl font-bold text-gray-900 truncate">
             {{ isViewing ? $t('ui.viewSalesOrder') : isEditing ? $t('ui.editSalesOrder') : $t('ui.createSalesOrder') }}
           </h2>
         </div>
       </div>
-      <div class="flex items-center gap-4">
+      <div class="flex flex-wrap items-center gap-2 sm:gap-3">
         <select v-if="!isViewing" v-model="form.status" class="input w-40 text-sm">
           <option value="pending">{{ $t('sales.salesOrders') }}</option>
           <option value="completed">{{ $t('labels.completed') }}</option>
@@ -42,7 +103,7 @@
     </div>
 
     <!-- Wrapper container to center it on screens, but remove styling when printing -->
-    <div v-if="viewingSale && (isViewing || printing)" :style="isViewing ? undefined : { position: 'fixed', left: '-10000px', top: 0 }" class="bg-gray-100 min-h-screen py-8 print:bg-white print:py-0">
+    <div v-if="viewingSale && (isViewing || printing)" :style="isViewing ? undefined : { position: 'fixed', left: '-10000px', top: 0 }" class="bg-gray-100 py-4 sm:py-8 overflow-x-auto rounded-xl print:bg-white print:py-0 print:overflow-visible">
       <!-- The Letter Page -->
       <div ref="invoicePreview" class="mx-auto bg-white shadow-lg w-204 min-h-264 p-24 print:w-204 print:min-h-264 print:p-24 print:shadow-none print:mx-0">
         <!-- Page Content Goes Here -->
@@ -213,7 +274,7 @@
       </div>
 
       <!-- Customer & Sale Info -->
-      <div class="grid grid-cols-2 gap-8 mb-6">
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-6 md:gap-8 mb-6">
         <div>
           <h4 class="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-2">
             {{ $t('sales.customer') }}
@@ -342,7 +403,7 @@
 
       <!-- Financial Summary -->
       <div class="flex justify-end">
-        <div class="w-72 space-y-2">
+        <div class="w-full sm:w-72 space-y-2">
           <div class="flex justify-between items-center py-1">
             <span class="text-sm font-semibold text-gray-700">{{ $t('sales.subtotal') }}</span>
             <span class="text-sm font-bold text-gray-900">Rp. {{ formatPrice(calcViewSubtotal()) }}</span>
@@ -832,15 +893,18 @@
     </div>
   </div>
 </template>
+</div></template>
 
 <script setup>
 import { uiText, uiLocale } from '../../utils/uiText';
 
-import { ref, computed, onMounted, nextTick } from "vue";
+import { ref, computed, onMounted, nextTick, reactive, watch } from "vue";
 import { printVueDocument } from "../../utils/printDocument";
 import { printDeliveryNote } from "../../utils/printDeliveryNote";
 import { useRouter, useRoute } from "vue-router";
 import api from "../../services/api";
+import { useI18n } from "vue-i18n";
+import { useAuthStore } from "../../stores/auth";
 
 const router = useRouter();
 const route = useRoute();
@@ -1356,7 +1420,7 @@ const loadSale = async () => {
   }
 };
 
-onMounted(async () => {
+const initializeGoodsForm = async () => {
   if (isViewing.value) {
     await loadSale();
     return;
@@ -1386,7 +1450,68 @@ onMounted(async () => {
       }),
   ]);
   if (isEditing.value) await loadSale();
-});
+};
+
+// Separate draft state prevents mode switches from losing entered fields.
+function createInvoiceDraft() {
+
+const router = useRouter(), { t } = useI18n(), auth = useAuthStore();
+const canCreate = computed(() => ['superadmin', 'admin', 'sales', 'staff'].includes(auth.user?.role));
+const customers = ref([]), salesPeople = ref([]), loading = ref(true), loadError = ref(''), saving = ref(false), error = ref(''), fieldErrors = ref([]);
+const recipientMode = ref('existing');
+let nextKey = 0;
+const makeCharge = () => ({key: ++nextKey, description: '', amount: ''});
+const due = new Date(); due.setDate(due.getDate() + 14);
+const form = ref({customer_id: '', customer_name: '', customer_email: '', customer_phone: '', customer_address: '',
+  sales_person_id: '', invoice_date: new Date().toLocaleDateString('en-CA'), due_date: due.toLocaleDateString('en-CA'), notes: '', items: [makeCharge()]});
+const total = computed(() => form.value.items.reduce((sum, item) => sum + Number(item.amount || 0), 0));
+const currency = amount => new Intl.NumberFormat(uiLocale(), {style: 'currency', currency: 'IDR'}).format(Number(amount || 0));
+const addCharge = () => { if (form.value.items.length < 100) form.value.items.push(makeCharge()); };
+const fillCustomer = () => {
+  const customer = customers.value.find(row => row.id === Number(form.value.customer_id));
+  for (const [field, source] of Object.entries({customer_name: 'name', customer_email: 'email', customer_phone: 'phone', customer_address: 'address'})) form.value[field] = customer?.[source] || '';
+};
+watch(recipientMode, () => { form.value.customer_id = ''; fillCustomer(); });
+const loadOptions = async () => {
+  loading.value = true; loadError.value = '';
+  try {
+    const [clients, people] = await Promise.all([api.get('/customers', {params: {all: true}}), api.get('/sales-people')]);
+    customers.value = clients.data; salesPeople.value = people.data.filter(person => person.active);
+  } catch { loadError.value = t('projectCreate.loadError'); }
+  finally { loading.value = false; }
+};
+const submit = async () => {
+  if (saving.value) return;
+  saving.value = true; error.value = ''; fieldErrors.value = [];
+  try {
+    await api.post('/sales/non-product-invoices', {...form.value, customer_id: recipientMode.value === 'existing' ? form.value.customer_id : null,
+      items: form.value.items.map(({description, amount}) => ({description, amount}))});
+    await router.push({name: 'Sales'});
+  } catch (failure) {
+    error.value = failure.response?.data?.message || t('salesBilling.saveError');
+    fieldErrors.value = [...new Set(Object.values(failure.response?.data?.errors || {}).flat())];
+  } finally { saving.value = false; }
+};
+
+  return {t, canCreate, customers, salesPeople, loading, loadError, saving, error, fieldErrors, recipientMode, form, total, currency, addCharge, fillCustomer, loadOptions, submit};
+}
+const invoice = reactive(createInvoiceDraft());
+const invoiceMode = computed(() => !isEditing.value && !isViewing.value && route.query.type === 'invoice');
+const setTransactionKind = (kind) => {
+  const query = {...route.query};
+  if (kind === 'invoice') query.type = 'invoice'; else delete query.type;
+  router.replace({name: 'SalesCreate', query});
+};
+const initializeEntryMode = async () => {
+  if (invoiceMode.value) {
+    if (invoice.canCreate) await invoice.loadOptions(); else invoice.loading = false;
+  } else if (isEditing.value || isViewing.value || invoice.canCreate) {
+    await initializeGoodsForm();
+  }
+};
+watch(invoiceMode, initializeEntryMode);
+onMounted(initializeEntryMode);
+
 </script>
 
 <style>

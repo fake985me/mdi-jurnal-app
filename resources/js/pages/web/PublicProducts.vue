@@ -1036,14 +1036,18 @@ async function handleFileImport(event) {
 
 <style scoped>
 .public-products-page {
-  padding: 20px;
+  padding: 4px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .page-header {
   display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: 20px;
+  margin-bottom: 16px;
 }
 
 .page-header h1 {
@@ -1053,7 +1057,8 @@ async function handleFileImport(event) {
 
 .header-actions {
   display: flex;
-  gap: 10px;
+  flex-wrap: wrap;
+  gap: 8px;
   align-items: center;
 }
 
@@ -1317,13 +1322,20 @@ thead .sticky-col {
 
 .form-grid {
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
+  grid-template-columns: 1fr;
   gap: 15px;
+}
+
+@media (min-width: 640px) {
+  .form-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
 }
 
 .form-group {
   display: flex;
   flex-direction: column;
+  min-width: 0;
 }
 
 .form-group label {
@@ -1337,6 +1349,8 @@ thead .sticky-col {
   border: 1px solid #ddd;
   border-radius: 4px;
   font-size: 14px;
+  width: 100%;
+  min-width: 0;
 }
 
 .form-input:focus {
@@ -1344,8 +1358,10 @@ thead .sticky-col {
   border-color: #007bff;
 }
 
-.col-span-2 {
-  grid-column: span 2;
+@media (min-width: 640px) {
+  .col-span-2 {
+    grid-column: span 2;
+  }
 }
 
 .form-section {

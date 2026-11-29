@@ -1,15 +1,15 @@
 <template>
-  <div class="w-full flex items-center justify-center bg-white relative">
+  <div class="min-h-dvh w-full flex items-center justify-center bg-white relative p-3 sm:p-6 overflow-x-hidden">
     <!-- Tombol FAB -->
     <button
       @click="closewindow"
-      class="fixed bottom-6 right-6 z-50 bg-blue-600 hover:bg-blue-700 text-white rounded-full shadow-lg px-5 py-3 text-sm sm:text-base transition"
+      class="fixed bottom-18 md:bottom-6 right-4 sm:right-6 z-50 bg-blue-600 hover:bg-blue-700 text-white rounded-full shadow-lg px-4 sm:px-5 py-2.5 sm:py-3 text-sm sm:text-base transition"
     >
       {{ $t('ui.back') }}
     </button>
 
     <!-- Multi-Diagram Switcher -->
-    <div v-if="diagramList.length > 1" class="fixed top-6 z-50 flex gap-2 bg-white/90 backdrop-blur p-2 rounded-xl shadow-lg border border-gray-200">
+    <div v-if="diagramList.length > 1" class="fixed top-16 md:top-20 z-40 flex flex-wrap justify-center gap-1.5 sm:gap-2 max-w-[calc(100vw-1.5rem)] bg-white/90 backdrop-blur p-2 rounded-xl shadow-lg border border-gray-200">
       <button
         v-for="(diag, idx) in diagramList"
         :key="idx"

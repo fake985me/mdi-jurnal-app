@@ -125,13 +125,15 @@ class PurchaseController extends Controller
             'is_for_asset' => 'boolean',
             'notes' => 'nullable|string',
             'items' => 'required|array|min:1',
-            'items.*.product_id' => 'required|exists:products,id',
+            'items.*.product_id' => 'nullable|required_without:items.*.description|exists:products,id',
+            'items.*.description' => 'nullable|required_without:items.*.product_id|string|max:255',
             'items.*.quantity' => 'required|integer|min:1',
             'items.*.unit_price' => 'required|numeric|min:0',
             'items.*.is_for_asset' => 'boolean',
         ]);
 
         $isForAsset = $validated['is_for_asset'] ?? false;
+        ksort($validated['items']);
         $warehouseId = $validated['warehouse_id'] ?? Warehouse::getDefault()?->id;
 
         DB::beginTransaction();
@@ -173,7 +175,8 @@ class PurchaseController extends Controller
 
                 PurchaseItem::create([
                     'purchase_id' => $purchase->id,
-                    'product_id' => $item['product_id'],
+                    'product_id' => $item['product_id'] ?? null,
+                    'description' => empty($item['product_id']) ? trim($item['description']) : null,
                     'quantity' => $item['quantity'],
                     'unit_price' => $item['unit_price'],
                     'subtotal' => $subtotal,
@@ -238,7 +241,7 @@ class PurchaseController extends Controller
                 $stockService = $this->stockService;
                 foreach ($purchase->items as $item) {
                     $itemIsForAsset = $item->is_for_asset ?? $purchase->is_for_asset ?? false;
-                    if (!$itemIsForAsset) {
+                    if (!$itemIsForAsset && $item->product_id) {
                         $stockService->deductStock(
                             $item->product_id,
                             $item->quantity,

@@ -1,7 +1,7 @@
 <template>
   <div class="space-y-6">
     <!-- Header -->
-    <div class="flex justify-between items-center">
+    <div class="flex flex-wrap justify-between items-center gap-3">
       <div>
         <h2 class="text-2xl font-bold bg-gradient-to-r from-red-600 to-pink-600 bg-clip-text text-transparent">{{ $t('pageTitles.Users') }}</h2>
         <p class="text-sm text-gray-600 mt-1">{{ $t('ui.manageSystemUsersAndRolesSuperadminOnly') }}</p>
@@ -107,12 +107,12 @@
         <h3 class="text-2xl font-bold mb-6">{{ editingUser ? $t('ui.editUser') : $t('ui.addNewUser') }}</h3>
         
         <form @submit.prevent="saveUser" class="space-y-4">
-          <div class="grid grid-cols-2 gap-4">
-            <div class="col-span-2">
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div class="sm:col-span-2">
               <label class="block text-sm font-medium text-gray-700 mb-1">{{ $t('ui.fullName') }}</label>
               <input v-model="form.name" required class="input" />
             </div>
-            <div class="col-span-2">
+            <div class="sm:col-span-2">
               <label class="block text-sm font-medium text-gray-700 mb-1">{{ $t('ui.email') }}</label>
               <input v-model="form.email" type="email" required class="input" />
             </div>

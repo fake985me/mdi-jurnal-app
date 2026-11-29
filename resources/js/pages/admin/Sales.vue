@@ -1,17 +1,19 @@
 <template>
   <div class="space-y-0">
     <!-- Top Header -->
-    <div class="flex justify-between items-center mb-4">
+    <div class="flex flex-wrap gap-3 justify-between items-center mb-4">
       <div>
         <h2 class="text-2xl font-bold bg-linear-to-r from-indigo-600 to-purple-600 bg-clip-text text-transparent">
           {{ $t('sales.title') }}
         </h2>
         <p class="text-sm text-gray-600 mt-1">{{ $t('ui.manageAndMonitorAllSalesTransactions') }}</p>
       </div>
-      <button @click="$router.push({ name: 'SalesCreate' })"
+      <div class="flex flex-wrap gap-2">
+      <button v-if="canCreate" @click="$router.push({ name: 'SalesCreate' })"
         class="px-5 py-2.5 bg-linear-to-r from-green-600 to-emerald-600 text-white rounded-xl hover:from-green-700 hover:to-emerald-700 transition-all duration-200 shadow-md hover:shadow-lg font-semibold text-sm">
-        {{ $t('sales.createSale') }}
+        {{ $t('salesEntry.create') }}
       </button>
+      </div>
     </div>
 
     <!-- SALES TAB -->
@@ -22,10 +24,10 @@
       <div class="border-t border-slate-200 bg-linear-to-br from-slate-50 to-white">
 
         <!-- Donut Chart + Status Cards -->
-        <div class="px-6 py-5 flex flex-col md:flex-row items-center gap-8">
+        <div class="px-4 sm:px-6 py-4 sm:py-5 flex flex-col xl:flex-row items-center gap-4 sm:gap-6 min-w-0">
 
           <!-- Donut SVG Chart -->
-          <div class="relative shrink-0" style="width:140px;height:140px">
+          <div class="relative shrink-0 w-32 h-32 sm:w-36 sm:h-36">
             <svg viewBox="0 0 36 36" class="w-full h-full -rotate-90">
               <!-- Background ring -->
               <circle cx="18" cy="18" r="15.9" fill="none" stroke="#e2e8f0" stroke-width="3.8" />
@@ -44,7 +46,7 @@
           </div>
 
           <!-- Status Cards -->
-          <div class="flex-1 grid grid-cols-1 sm:grid-cols-3 gap-3 w-full">
+          <div class="flex-1 min-w-0 grid grid-cols-1 sm:grid-cols-3 gap-3 w-full">
             <div v-for="stat in salesStats" :key="stat.label" class="flex items-center gap-3 p-3 rounded-xl border"
               :style="`border-color: ${stat.borderColor}; background: ${stat.bg}`">
               <div class="w-3 h-3 rounded-full shrink-0" :style="`background:${stat.color}`"></div>
@@ -122,7 +124,7 @@
             <div class="flex items-center gap-2">
               <input v-model="searchQuery" type="text"
                 class="flex-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:ring-4 focus:ring-indigo-100"
-                :placeholder="$t('ui.cariInvoiceCustomer')" />
+                :placeholder="$t('salesBilling.search')" />
             </div>
           </div>
         </div>
@@ -130,6 +132,11 @@
 
       <!-- Filter Legend Row -->
       <div class="px-4 py-3 border-b border-slate-200 bg-slate-50/60">
+        <label class="flex flex-wrap items-center gap-2 text-sm mb-3">{{ $t('salesBilling.paymentStatus') }}
+          <select v-model="paymentFilter" class="rounded-lg border border-slate-200 px-3 py-2" :aria-label="$t('salesBilling.paymentStatus')">
+            <option v-for="status in paymentOptions" :key="status" :value="status">{{ $t(`salesBilling.status.${status}`) }}</option>
+          </select>
+        </label>
         <div class="flex flex-wrap items-center gap-3">
           <div class="flex flex-wrap items-center gap-2">
             <span class="legend-label">{{ $t('projectInvestment.materials.status') }}</span>
@@ -139,7 +146,7 @@
               <span class="count-badge">{{ statusCount(s) }}</span>
             </button>
           </div>
-          <div class="flex flex-wrap items-center gap-2 ml-auto pl-3 border-l border-slate-200">
+          <div class="flex flex-wrap items-center gap-2 sm:ml-auto sm:pl-3 sm:border-l border-slate-200">
             <span class="legend-label">{{ $t('sales.date') }}</span>
             <input v-model="dateFrom" type="date" @change="currentPage = 1"
               class="rounded-lg border border-slate-200 px-2 py-1 text-xs outline-none focus:ring-2 focus:ring-indigo-100" />
@@ -184,12 +191,15 @@
                   : '▼'
                 }}</span>
               </th>
+              <th class="px-4 py-3 text-left">{{ $t('salesBilling.salesPerson') }}</th>
               <th class="px-4 py-3 text-left">{{ $t('sales.product') }}</th>
               <th class="px-4 py-3 text-left cursor-pointer select-none" @click="setSort('status')">
                 {{ $t('projectInvestment.materials.status') }} <span v-if="sortKey === 'status'" class="text-[10px] text-indigo-500">{{ sortDir > 0 ? '▲' : '▼'
                 }}</span>
               </th>
               <th class="px-4 py-3 text-left">{{ $t('sales.tax') }}</th>
+              <th class="px-4 py-3 text-left">{{ $t('salesBilling.paymentStatus') }}</th>
+              <th class="px-4 py-3 text-left">{{ $t('salesBilling.dueDate') }}</th>
               <th class="px-4 py-3 text-left">{{ $t('sales.delivery') }}</th>
               <th class="px-4 py-3 text-right cursor-pointer select-none" @click="setSort('grand_total')">
                 {{ $t('sales.total') }} <span v-if="sortKey === 'grand_total'" class="text-[10px] text-indigo-500">{{ sortDir > 0 ? '▲' :
@@ -226,10 +236,11 @@
                   </div>
                 </td>
                 <td class="px-4 py-3 whitespace-nowrap text-slate-700">{{ formatDate(sale.sale_date) }}</td>
+                <td class="px-4 py-3 text-slate-700">{{ sale.sales_person?.name || '-' }}</td>
                 <td class="px-4 py-3">
                   <template v-if="sale.items && sale.items.length">
                     <div v-for="(item, i) in sale.items.slice(0, 2)" :key="i" class="text-xs text-slate-700">
-                      {{ item.product ? item.product.title : $t('sales.product') }} <span class="text-slate-400">x{{ item.quantity
+                      {{ item.product ? item.product.title : (item.description || $t('sales.product')) }} <span class="text-slate-400">x{{ item.quantity
                       }}</span>
                     </div>
                     <div v-if="sale.items.length > 2" class="text-[11px] text-slate-400">+{{ sale.items.length - 2 }}
@@ -247,32 +258,38 @@
                 <td class="px-4 py-3">
                   <span v-if="sale.tax_type"
                     class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-amber-50 text-amber-700 ring-1 ring-amber-200">
-                    {{ taxDisplayName(sale.tax_type) }} {{ sale.tax_rate }}%
+                    {{ taxDisplayName(sale.tax_type) }} {{ Number(sale.tax_rate) }}%
                   </span>
                   <span v-else class="text-slate-300 text-xs">-</span>
                 </td>
+                <td class="px-4 py-3">
+                  <span :class="paymentClass(sale.payment_status)" class="inline-flex rounded-full px-2.5 py-1 text-xs font-semibold whitespace-nowrap">{{ $t(`salesBilling.status.${sale.payment_status || 'open'}`) }}</span>
+                  <p v-if="sale.balance_due > 0" class="mt-1 text-xs text-slate-500">{{ $t('salesBilling.balance') }}: Rp {{ formatInt(sale.balance_due) }}</p>
+                </td>
+                <td class="px-4 py-3 whitespace-nowrap text-slate-700">{{ formatDate(sale.payment_due_date) }}</td>
                 <td class="px-4 py-3">
                   <span v-if="sale.delivery"
                     class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-teal-50 text-teal-700 ring-1 ring-teal-200">
                     &#128666; {{ sale.delivery.tracking_number }}
                   </span>
-                  <span v-else class="text-slate-300 text-xs">{{ $t('sales.noDelivery') }}</span>
+                  <span v-else class="text-slate-400 text-xs">{{ $t(sale.sale_kind === 'service' ? 'salesBilling.noGoods' : 'sales.noDelivery') }}</span>
                 </td>
                 <td class="px-4 py-3 text-right font-bold text-slate-900 whitespace-nowrap">
                   Rp {{ formatInt(sale.grand_total || sale.total_amount) }}
                 </td>
                 <td class="px-4 py-3 text-right" @click.stop>
                   <div class="flex justify-end gap-1.5 flex-wrap">
-                    <button v-if="!sale.delivery && ['pending', 'completed'].includes(sale.status)"
+                    <button v-if="sale.sale_kind !== 'service' && !sale.delivery && ['pending', 'completed'].includes(sale.status)"
                       @click="$router.push({ name: 'SalesEdit', params: { id: sale.id } })"
                       class="px-2 py-1 text-xs rounded-lg bg-teal-50 text-teal-700 hover:bg-teal-100 font-medium">
                       {{ $t('sales.addDelivery') }}
                     </button>
-                    <button @click="editSale(sale)"
-                      class="px-2 py-1 text-xs rounded-lg bg-blue-50 text-blue-700 hover:bg-blue-100 font-medium">{{ $t('common.edit') }}</button>
-                    <button @click="$router.push({ name: 'SalesView', params: { id: sale.id } })"
+                    <button v-if="sale.project_investment_id || sale.sale_kind !== 'service'" @click="sale.project_investment_id ? $router.push({ name: 'ProjectInvestmentDetail', params: { id: sale.project_investment_id } }) : editSale(sale)"
+                      class="px-2 py-1 text-xs rounded-lg bg-blue-50 text-blue-700 hover:bg-blue-100 font-medium">{{ $t(sale.project_investment_id ? 'projectsPage.manage' : 'common.edit') }}</button>
+                    <a v-if="sale.sale_kind === 'service' && sale.invoice" :href="`/api/invoices/${sale.invoice.id}/pdf`" target="_blank" rel="noopener" class="px-2 py-1 text-xs rounded-lg bg-indigo-50 text-indigo-700 hover:bg-indigo-100 font-medium">{{ $t('salesBilling.invoicePdf') }}</a>
+                    <button v-else @click="$router.push({ name: 'SalesView', params: { id: sale.id } })"
                       class="px-2 py-1 text-xs rounded-lg bg-indigo-50 text-indigo-700 hover:bg-indigo-100 font-medium">{{ $t('projectInvestment.actions.view') }}</button>
-                    <button @click="deleteSale(sale.id)"
+                    <button v-if="!sale.project_investment_id && sale.sale_kind !== 'service'" @click="deleteSale(sale.id)"
                       class="px-2 py-1 text-xs rounded-lg bg-red-50 text-red-600 hover:bg-red-100 font-medium">{{ $t('common.delete') }}</button>
                   </div>
                 </td>
@@ -280,7 +297,7 @@
 
               <!-- Expand Detail Row -->
               <tr v-if="expanded[sale.id]" class="bg-white">
-                <td colspan="10" class="px-0 py-0">
+                <td colspan="13" class="px-0 py-0">
                   <div class="p-4 bg-indigo-50/30">
                     <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
                       <div class="border border-slate-200 rounded-xl bg-white p-3">
@@ -288,7 +305,7 @@
                         <ul class="space-y-1 text-sm">
                           <li v-for="item in (sale.items || [])" :key="item.id"
                             class="flex items-center justify-between text-slate-700">
-                            <span class="truncate mr-2">{{ item.product ? item.product.title : (item.product_name ||
+                            <span class="truncate mr-2">{{ item.product ? item.product.title : (item.description || item.product_name ||
                               $t('sales.product'))
                             }}</span>
                             <span class="text-slate-400 shrink-0">x {{ item.quantity }}</span>
@@ -313,7 +330,7 @@
                           </div>
                           <div v-if="sale.tax_type" class="flex justify-between">
                             <span class="text-slate-500">{{ $t('sales.tax') }}</span>
-                            <span>{{ taxDisplayName(sale.tax_type) }} {{ sale.tax_rate }}%</span>
+                            <span>{{ taxDisplayName(sale.tax_type) }} {{ Number(sale.tax_rate) }}% (Rp {{ formatInt(sale.tax_amount) }})</span>
                           </div>
                           <div class="flex justify-between border-t pt-1.5 font-bold">
                             <span class="text-slate-700">{{ $t('sales.grandTotal') }}</span>
@@ -356,7 +373,7 @@
             </template>
 
             <tr v-if="!loading && pagedSales.length === 0">
-              <td colspan="10" class="py-16 text-center text-slate-400">
+              <td colspan="13" class="py-16 text-center text-slate-400">
                 <div class="text-4xl mb-3">&#128203;</div>
                 <div class="text-sm font-medium">{{ $t('ui.noSalesData') }}</div>
                 <div class="text-xs mt-1">{{ $t('ui.tryAdjustingTheFiltersOrCreatingANewSale') }}</div>
@@ -379,8 +396,14 @@ import { ref, computed, onMounted, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import * as XLSX from 'xlsx'
 import api from '../../services/api'
+import { useAuthStore } from '../../stores/auth'
 
 const router = useRouter()
+const auth = useAuthStore()
+const canCreate = computed(() => ['superadmin', 'admin', 'sales', 'staff'].includes(auth.user?.role))
+const paymentFilter = ref('all')
+const paymentOptions = ['all', 'open', 'overdue', 'paid', 'cancelled']
+const paymentClass = status => ({open: 'bg-amber-50 text-amber-800', overdue: 'bg-red-50 text-red-700', paid: 'bg-green-50 text-green-700', cancelled: 'bg-gray-100 text-gray-600'}[status] || 'bg-amber-50 text-amber-800')
 
 const allSales = ref([])
 const loading = ref(true)
@@ -411,11 +434,12 @@ const loadSales = async () => {
 const filteredSales = computed(() => {
   const q = searchQuery.value.trim().toLowerCase()
   return allSales.value.filter(s => {
+    if (paymentFilter.value !== 'all' && s.payment_status !== paymentFilter.value) return false
     if (statusFilter.value !== 'all' && s.status !== statusFilter.value) return false
     if (dateFrom.value && s.sale_date < dateFrom.value) return false
     if (dateTo.value && s.sale_date > dateTo.value) return false
     if (q) {
-      const hay = ((s.invoice_number || '') + ' ' + (s.customer_name || '') + ' ' + (s.customer_phone || '')).toLowerCase()
+      const hay = ((s.invoice_number || '') + ' ' + (s.customer_name || '') + ' ' + (s.customer_phone || '') + ' ' + (s.sales_person?.name || '')).toLowerCase()
       if (!hay.includes(q)) return false
     }
     return true
@@ -485,7 +509,7 @@ const donutSegments = computed(() => {
 
 const setStatusFilter = (s) => { statusFilter.value = s; currentPage.value = 1 }
 const statusCount = (s) => s === 'all' ? allSales.value.length : allSales.value.filter(x => x.status === s).length
-const resetFilters = () => { searchQuery.value = ''; statusFilter.value = 'all'; dateFrom.value = ''; dateTo.value = ''; currentPage.value = 1 }
+const resetFilters = () => { searchQuery.value = ''; statusFilter.value = 'all'; paymentFilter.value = 'all'; dateFrom.value = ''; dateTo.value = ''; currentPage.value = 1 }
 const setSort = (col) => { if (sortKey.value === col) sortDir.value *= -1; else { sortKey.value = col; sortDir.value = -1 }; currentPage.value = 1 }
 const toggleExpand = (id) => { expanded.value = { ...expanded.value, [id]: !expanded.value[id] } }
 const editSale = (sale) => { router.push({ name: 'SalesEdit', params: { id: sale.id } }) }
@@ -517,7 +541,7 @@ const statusClr = (s) => {
   return map[s] || 'bg-slate-100 text-slate-700 ring-slate-200'
 }
 
-watch([searchQuery, statusFilter, dateFrom, dateTo], () => { currentPage.value = 1 })
+watch([searchQuery, statusFilter, paymentFilter, dateFrom, dateTo], () => { currentPage.value = 1 })
 onMounted(loadSales)
 </script>
 

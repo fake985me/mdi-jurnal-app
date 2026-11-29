@@ -1,14 +1,14 @@
 <template>
   <div class="space-y-6 animate-fade-in">
     <!-- Header -->
-    <div class="flex justify-between items-center">
+    <div class="flex flex-wrap justify-between items-center gap-3">
       <div>
-        <h2 class="text-2xl font-bold text-gray-900">{{ $t('pageTitles.Purchases') }}</h2>
+        <h2 class="text-xl sm:text-2xl font-bold text-gray-900">{{ $t('pageTitles.Purchases') }}</h2>
         <p class="text-sm text-gray-600 mt-1">{{ $t('purchasePage.subtitle') }}</p>
       </div>
       <button
         @click="$router.push({ name: 'Purchases' })"
-        class="px-6 py-3 bg-linear-to-r from-blue-600 to-blue-700 text-white rounded-lg hover:from-blue-700 hover:to-blue-800 transition-all duration-200 shadow-md hover:shadow-lg font-medium"
+        class="px-4 sm:px-6 py-2.5 bg-linear-to-r from-blue-600 to-blue-700 text-white rounded-lg hover:from-blue-700 hover:to-blue-800 transition-all duration-200 shadow-md hover:shadow-lg font-medium text-sm"
       >
         {{ $t('sales.previous') }}
       </button>
@@ -31,7 +31,7 @@
           <!-- Supplier Information -->
           <div class="p-4 bg-blue-50 rounded-lg">
             <h4 class="font-semibold text-gray-900 mb-3">{{ $t('ui.supplierInformation') }}</h4>
-            <div class="grid grid-cols-2 gap-4">
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <label class="block text-sm font-medium text-gray-700 mb-1">{{ $t('purchasePage.number') }}</label>
                 <input v-model="form.po_number" required class="input" placeholder="PO-001" />
@@ -40,9 +40,9 @@
                 <label class="block text-sm font-medium text-gray-700 mb-1">{{ $t('ui.orderDate') }}</label>
                 <input v-model="form.order_date" type="date" required class="input" />
               </div>
-              <div class="col-span-2">
+              <div class="sm:col-span-2">
                 <label class="block text-sm font-medium text-gray-700 mb-1">{{ $t('ui.supplier') }}</label>
-                <div class="flex gap-2">
+                <div class="flex flex-col sm:flex-row gap-2">
                   <select v-model="form.supplier_id" @change="onSupplierSelect" class="input flex-1">
                     <option value="">{{ $t('ui.selectSupplier') }}</option>
                     <option v-for="s in supplierList" :key="s.id" :value="s.id">
@@ -67,11 +67,11 @@
                 <label class="block text-sm font-medium text-gray-700 mb-1">{{ $t('labels.phone') }}</label>
                 <input v-model="form.supplier_phone" class="input" />
               </div>
-              <div v-if="!form.supplier_id" class="col-span-2">
+              <div v-if="!form.supplier_id" class="sm:col-span-2">
                 <label class="block text-sm font-medium text-gray-700 mb-1">{{ $t('labels.address') }}</label>
                 <textarea v-model="form.supplier_address" rows="2" class="input"></textarea>
               </div>
-              <div v-if="form.supplier_id" class="col-span-2">
+              <div v-if="form.supplier_id" class="sm:col-span-2">
                 <div class="p-2 bg-white rounded border border-blue-200 text-sm text-gray-600">
                   <strong>{{ selectedSupplierInfo?.company || selectedSupplierInfo?.name }}</strong>
                   <span v-if="selectedSupplierInfo?.phone"> — {{ selectedSupplierInfo.phone }}</span>
@@ -83,61 +83,73 @@
 
           <!-- Line Items -->
           <div class="p-4 bg-cyan-50 rounded-lg">
-            <div class="flex justify-between items-center mb-3">
+            <div class="flex flex-wrap justify-between items-center gap-2 mb-3">
               <h4 class="font-semibold text-gray-900">{{ $t('ui.purchaseItems') }}</h4>
-              <div class="flex gap-2">
+              <div class="flex flex-wrap gap-2 w-full sm:w-auto">
                 <input 
                   v-model="productSearch" 
                   type="text" 
                   :placeholder="$t('sales.searchProducts')"
-                  class="input text-sm w-48"
+                  class="input text-sm w-full sm:w-48"
                 />
                 <button type="button" @click="showProductModal = true" class="btn-secondary text-sm">{{ $t('sales.newProduct') }}</button>
                 <button type="button" @click="addLineItem" class="btn-primary text-sm">{{ $t('sales.addItem') }}</button>
               </div>
             </div>
             <div class="space-y-3">
-              <div v-for="(item, index) in form.items" :key="index" class="grid grid-cols-12 gap-2 items-end p-3 bg-white rounded-lg shadow-sm">
-                <div class="col-span-5">
+              <div v-for="(item, index) in form.items" :key="index" class="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end p-3 bg-white rounded-lg shadow-sm">
+                <div class="sm:col-span-5">
                   <label class="block text-xs font-medium text-gray-700 mb-1">{{ $t('sales.product') }}</label>
-                  <select v-model="item.product_id" @change="updatePrice(index)" required class="input text-sm">
-                    <option value="">{{ $t('sales.selectProduct') }}</option>
+                  <div class="mb-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-gray-600">
+                    <label class="flex items-center gap-1.5">
+                      <input v-model="item.isService" type="checkbox" @change="if (item.isService) { item.manual = false; item.product_id = ''; } else { item.description = ''; }" />
+                      {{ $t('purchasePage.serviceItem') }}
+                    </label>
+                    <label class="flex items-center gap-1.5">
+                      <input v-model="item.manual" type="checkbox" @change="if (item.manual) { item.isService = false; item.product_id = ''; } else { item.description = ''; }" />
+                      {{ $t('purchasePage.manualItem') }}
+                    </label>
+                  </div>
+                  <input v-if="item.manual || item.isService" v-model="item.description" required maxlength="255" :placeholder="$t(item.isService ? 'purchasePage.serviceName' : 'purchasePage.itemName')" :aria-label="$t(item.isService ? 'purchasePage.serviceName' : 'purchasePage.itemName')" class="input text-sm" />
+                  <select v-else v-model="item.product_id" @change="updatePrice(index)" required class="input text-sm">
+                    <option value="">{{ productSearch.trim() ? `${$t('sales.selectProduct')} (${filteredProducts.length}/${products.length})` : $t('sales.selectProduct') }}</option>
                     <option v-for="product in filteredProducts" :key="product.id" :value="product.id">
                       {{ product.title || product.name }} - {{ product.brand }} ({{ product.sku }})
                     </option>
                   </select>
                 </div>
-                <div class="col-span-2">
+                <div class="sm:col-span-2">
                   <label class="block text-xs font-medium text-gray-700 mb-1">{{ $t('sales.quantity') }}</label>
                   <input v-model.number="item.quantity" type="number" min="1" required class="input text-sm" />
                 </div>
-                <div class="col-span-2">
+                <div class="sm:col-span-2">
                   <label class="block text-xs font-medium text-gray-700 mb-1">{{ $t('labels.pricing') }}</label>
                   <input v-model.number="item.unit_price" type="number" step="0.01" required class="input text-sm" />
                 </div>
-                <div class="col-span-2">
+                <div class="sm:col-span-2">
                   <label class="block text-xs font-medium text-gray-700 mb-1">{{ $t('sales.subtotal') }}</label>
                   <input :value="formatPrice(item.quantity * item.unit_price)" disabled class="input text-sm bg-gray-50" />
                 </div>
-                <div class="col-span-1">
+                <div class="sm:col-span-1">
                   <button type="button" @click="removeLineItem(index)" class="btn-danger text-sm w-full">×</button>
                 </div>
               </div>
             </div>
+            <p class="mt-3 text-xs text-gray-600">{{ $t('purchasePage.manualItemHelp') }}</p>
             <div class="mt-4 text-right">
               <p class="text-lg font-bold text-gray-900">Total: Rp {{ formatPrice(calculateTotal()) }}</p>
             </div>
           </div>
 
           <!-- Additional Info -->
-          <div class="grid grid-cols-2 gap-4">
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label class="flex items-center space-x-2 h-full pt-6">
+              <label class="flex items-center space-x-2 h-full pt-2 sm:pt-6">
                 <input v-model="form.is_for_asset" type="checkbox" class="w-5 h-5 text-blue-600 rounded border-gray-300" />
                 <span class="text-sm font-medium text-gray-700">{{ $t('ui.purchaseForAssetNotForSale') }}</span>
               </label>
             </div>
-            <div class="col-span-2">
+            <div class="sm:col-span-2">
               <label class="block text-sm font-medium text-gray-700 mb-1">{{ $t('projectInvestment.progress.notes') }}</label>
               <textarea v-model="form.notes" rows="2" class="input"></textarea>
             </div>
@@ -170,11 +182,16 @@
         <h3 class="text-xl font-bold mb-4">{{ $t('ui.quickAddProduct') }}</h3>
         
         <form @submit.prevent="saveProduct" class="space-y-3">
+          <label class="flex items-center gap-2 text-sm text-gray-700">
+            <input v-model="saveToProducts" type="checkbox" />
+            {{ $t('purchasePage.saveToProducts') }}
+          </label>
+          <p v-if="!saveToProducts" class="text-xs text-gray-600">{{ $t('purchasePage.manualItemHelp') }}</p>
           <div>
             <label class="block text-sm font-medium text-gray-700 mb-1">{{ $t('ui.productTitle') }}</label>
             <input v-model="productForm.title" required class="input" />
           </div>
-          <div>
+          <div v-if="saveToProducts">
             <label class="block text-sm font-medium text-gray-700 mb-1">{{ $t('ui.brand2') }}</label>
             <input v-model="productForm.brand" required class="input" />
           </div>
@@ -183,7 +200,7 @@
               <label class="block text-sm font-medium text-gray-700 mb-1">{{ $t('ui.price') }}</label>
               <input v-model.number="productForm.price" type="number" step="0.01" required class="input" />
             </div>
-            <div>
+            <div v-if="saveToProducts">
               <label class="block text-sm font-medium text-gray-700 mb-1">{{ $t('sales.stock') }}</label>
               <input v-model.number="productForm.stock" type="number" class="input" />
             </div>
@@ -261,6 +278,7 @@ const warehouses = ref([]);
 const loading = ref(true);
 const showModal = ref(false);
 const showProductModal = ref(false);
+const saveToProducts = ref(true);
 const showSupplierModal = ref(false);
 const saving = ref(false);
 const savingProduct = ref(false);
@@ -283,7 +301,7 @@ const form = ref({
   order_date: new Date().toISOString().split('T')[0],
   is_for_asset: false,
   notes: '',
-  items: [{ product_id: '', quantity: 1, unit_price: 0 }],
+  items: [{ product_id: '', description: '', manual: false, quantity: 1, unit_price: 0 }],
 });
 
 const supplierForm = ref({
@@ -302,15 +320,19 @@ const productForm = ref({
   sku: '',
 });
 
+const normalizeSearch = (value) => String(value ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '');
+
 const filteredProducts = computed(() => {
-  if (!productSearch.value) return products.value;
-  const search = productSearch.value.toLowerCase();
-  return products.value.filter(p => 
-    (p.title?.toLowerCase().includes(search)) ||
-    (p.name?.toLowerCase().includes(search)) ||
-    (p.brand?.toLowerCase().includes(search)) ||
-    (p.sku?.toLowerCase().includes(search))
-  );
+  const raw = productSearch.value.trim();
+  if (!raw) return products.value;
+  const compact = normalizeSearch(raw);
+  const tokens = raw.toLowerCase().split(/\s+/).filter(Boolean);
+  return products.value.filter(p => {
+    const haystack = [p.title, p.name, p.brand, p.sku, p.category, p.subtitle]
+      .map(v => String(v ?? '').toLowerCase()).join(' ');
+    const compactHaystack = normalizeSearch(haystack);
+    return tokens.every(t => haystack.includes(t)) || (compact && compactHaystack.includes(compact));
+  });
 });
 
 const formatPrice = (price) => {
@@ -355,7 +377,7 @@ const onSupplierSelect = () => {
 };
 
 const addLineItem = () => {
-  form.value.items.push({ product_id: '', quantity: 1, unit_price: 0 });
+  form.value.items.push({ product_id: '', description: '', manual: false, quantity: 1, unit_price: 0 });
 };
 
 const removeLineItem = (index) => {
@@ -378,7 +400,15 @@ const savePurchase = async () => {
   error.value = '';
   
   try {
-    await api.post('/purchases', form.value);
+    await api.post('/purchases', {
+      ...form.value,
+      items: form.value.items.map(({ manual, isService, product_id, description, ...item }) => ({
+        ...item,
+        product_id: (manual || isService) ? null : product_id,
+        description: (manual || isService) ? description.trim() : null,
+        ...(isService ? { is_for_asset: false } : {}),
+      })),
+    });
     await router.push({ name: 'Purchases', query: { type: form.value.transaction_type } });
   } catch (err) {
     error.value = err.response?.data?.message || uiText("Gagal membuat pesanan pembelian");
@@ -388,6 +418,16 @@ const savePurchase = async () => {
 };
 
 const saveProduct = async () => {
+  if (!saveToProducts.value) {
+    const item = { product_id: '', description: productForm.value.title.trim(), manual: true, quantity: 1, unit_price: productForm.value.price };
+    if (!item.description) return;
+    const emptyIndex = form.value.items.findIndex(row => !row.product_id && !row.description);
+    if (emptyIndex === -1) form.value.items.push(item);
+    else form.value.items.splice(emptyIndex, 1, item);
+    showProductModal.value = false;
+    productForm.value = { title: '', brand: '', price: 0, stock: 0, sku: '' };
+    return;
+  }
   savingProduct.value = true;
   productError.value = '';
   

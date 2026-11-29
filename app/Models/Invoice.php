@@ -77,7 +77,7 @@ class Invoice extends Model
 
     public function isOverdue()
     {
-        if ($this->status === 'paid') return false;
-        return $this->due_date && now()->gt($this->due_date);
+        if (in_array($this->status, ['paid', 'cancelled'], true)) return false;
+        return $this->due_date && $this->due_date->startOfDay()->lt(today());
     }
 }

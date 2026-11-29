@@ -1,20 +1,20 @@
 import { defineStore } from 'pinia';
 import api from '../services/api';
+import axios from 'axios';
 
 export const useAuthStore = defineStore('auth', {
     state: () => ({
         user: null,
-        token: localStorage.getItem('auth_token') || null,
         lastActivity: Date.now(), // Track last user activity
         idleTimer: null, // Timer for idle timeout
         idleWarningTimer: null, // Timer for idle warning
         // 2FA state
-        twoFactorUserId: null,
+        twoFactorChallenge: null,
         twoFactorEmail: null,
     }),
 
     getters: {
-        isAuthenticated: (state) => !!state.token,
+        isAuthenticated: (state) => !!state.user,
         isSuperAdmin: (state) => state.user?.role === 'superadmin',
         isAdmin: (state) => state.user?.role === 'admin' || state.user?.role === 'superadmin',
         isSales: (state) => state.user?.role === 'sales',
@@ -23,19 +23,18 @@ export const useAuthStore = defineStore('auth', {
     actions: {
         async login(credentials) {
             try {
+                await axios.get('/sanctum/csrf-cookie', { withCredentials: true });
                 const response = await api.post('/login', credentials);
 
                 // Check if 2FA is required
                 if (response.data.requires_2fa) {
-                    this.twoFactorUserId = response.data.user_id;
+                    this.twoFactorChallenge = response.data.challenge;
                     this.twoFactorEmail = response.data.email;
                     return { requires_2fa: true };
                 }
 
                 // Normal login (if 2FA is not required)
-                this.token = response.data.token;
                 this.user = response.data.user;
-                localStorage.setItem('auth_token', response.data.token);
 
                 // Start idle timeout after successful login
                 this.startIdleTimeout();
@@ -49,16 +48,14 @@ export const useAuthStore = defineStore('auth', {
         async verify2fa(code) {
             try {
                 const response = await api.post('/verify-2fa', {
-                    user_id: this.twoFactorUserId,
+                    challenge: this.twoFactorChallenge,
                     code: code,
                 });
 
-                this.token = response.data.token;
                 this.user = response.data.user;
-                localStorage.setItem('auth_token', response.data.token);
 
                 // Clear 2FA state
-                this.twoFactorUserId = null;
+                this.twoFactorChallenge = null;
                 this.twoFactorEmail = null;
 
                 // Start idle timeout after successful login
@@ -73,7 +70,7 @@ export const useAuthStore = defineStore('auth', {
         async resend2faCode() {
             try {
                 const response = await api.post('/resend-2fa', {
-                    user_id: this.twoFactorUserId,
+                    challenge: this.twoFactorChallenge,
                 });
                 this.twoFactorEmail = response.data.email;
                 return response.data;
@@ -92,8 +89,6 @@ export const useAuthStore = defineStore('auth', {
                 this.clearIdleTimeout();
 
                 this.user = null;
-                this.token = null;
-                localStorage.removeItem('auth_token');
             }
         },
 
@@ -106,24 +101,13 @@ export const useAuthStore = defineStore('auth', {
                 // Don't call logout API - just clear local state to prevent 429 loop
                 this.clearIdleTimeout();
                 this.user = null;
-                this.token = null;
-                localStorage.removeItem('auth_token');
                 throw error;
             }
         },
 
         // Initialize auth state on app startup
         async initializeAuth() {
-            const token = localStorage.getItem('auth_token');
-
-            // If no token exists, clear auth state
-            if (!token) {
-                this.user = null;
-                this.token = null;
-                return false;
-            }
-
-            // Validate token by fetching user
+            // The browser sends its HttpOnly session cookie automatically.
             try {
                 await this.fetchUser();
 
@@ -132,22 +116,15 @@ export const useAuthStore = defineStore('auth', {
 
                 return true;
             } catch (error) {
-                // Token is invalid or expired, clear it
+                // The server session is absent or expired.
                 this.user = null;
-                this.token = null;
-                localStorage.removeItem('auth_token');
                 return false;
             }
         },
 
-        // Check if user is authenticated with valid token
+        // Restore authentication from the server session.
         async checkAuth() {
-            // If no token, not authenticated
-            if (!this.token) {
-                return false;
-            }
-
-            // If we have token but no user, try to fetch user
+            // Restore server-validated session state when necessary.
             if (!this.user) {
                 try {
                     await this.fetchUser();

@@ -204,7 +204,7 @@
             @foreach($sale->items as $index => $item)
             <tr>
                 <td>{{ $index + 1 }}</td>
-                <td>{{ $item->product->title ?? $item->product->name }}</td>
+                <td>{{ $item->product?->title ?? $item->product?->name ?? $item->description ?? '-' }}</td>
                 <td class="text-right">{{ $item->quantity }}</td>
                 <td class="text-right">Rp {{ number_format($item->unit_price, 0, ',', '.') }}</td>
                 <td class="text-right">Rp {{ number_format($item->subtotal, 0, ',', '.') }}</td>

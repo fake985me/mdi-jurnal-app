@@ -54,7 +54,6 @@ export default function useProducts() {
       subtitle: apiProduct.subtitle || '',
       slug: apiProduct.slug || apiProduct.title?.toLowerCase().replace(/\s+/g, '-'),
       descriptions: apiProduct.descriptions || '',
-      stock: apiProduct.stock ?? apiProduct.current_stock?.quantity ?? 0,
 
       // Wireless
       wirelessStandard: apiProduct.wireless_standard || apiProduct.wirelessStandard || '',

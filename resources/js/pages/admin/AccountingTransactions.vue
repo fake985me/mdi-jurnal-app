@@ -31,7 +31,7 @@
               <td class="px-4 py-3 text-right whitespace-nowrap">{{ currency(transaction.tax_amount) }}<p v-if="transaction.tax_type" class="text-xs text-gray-500">{{ transaction.tax_type.toUpperCase() }} {{ transaction.tax_rate }}%</p></td>
               <td class="px-4 py-3"><p>{{ transaction.method || '-' }}</p><p class="text-xs text-gray-500">{{ transaction.bank_account?.bank_name || '-' }}</p></td>
               <td class="px-4 py-3"><span :class="statusBadge(transaction.status)">{{ $ui(statusLabels[transaction.status] || transaction.status) }}</span></td>
-              <td class="px-4 py-3 text-right"><button type="button" @click="selected = transaction" class="font-medium text-indigo-600 hover:underline">{{ $t('ui.details') }}</button></td>
+              <td class="px-4 py-3 text-right"><router-link :to="{ name: 'AccountingTransactionDetail', params: { id: transaction.id }, query: { ...filters, page: transactions.current_page || 1 } }" class="font-medium text-indigo-600 hover:underline">{{ $t('ui.details') }}</router-link></td>
             </tr>
             <tr v-if="!transactions.data?.length"><td colspan="9" class="p-8 text-center text-gray-500">{{ $t('ui.noTransactionsMatchTheseFilters') }}</td></tr>
           </tbody>
@@ -42,24 +42,7 @@
         <div class="flex items-center gap-2"><select v-model="filters.per_page" @change="applyFilters" :aria-label="$t('ui.transactionsPerPage')" class="input !w-auto"><option :value="15">{{ $t('ui.text15Page') }}</option><option :value="25">{{ $t('ui.text25Page') }}</option><option :value="50">{{ $t('ui.text50Page') }}</option></select><button type="button" @click="loadTransactions(transactions.current_page - 1)" :disabled="loading || !transactions.prev_page_url" class="btn-secondary disabled:opacity-40">{{ $t('sales.previous') }}</button><button type="button" @click="loadTransactions(transactions.current_page + 1)" :disabled="loading || !transactions.next_page_url" class="btn-secondary disabled:opacity-40">{{ $t('sales.next') }}</button></div>
       </div>
     </div>
-    <div v-if="selected" @click.self="selected = null" class="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-      <div role="dialog" aria-modal="true" aria-labelledby="transaction-title" class="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-xl bg-white p-6 shadow-xl">
-        <h3 id="transaction-title" class="text-lg font-bold mb-4">{{ $t('ui.transactionDetails') }}</h3>
-        <dl class="grid grid-cols-2 gap-3 text-sm">
-          <dt class="text-gray-500">{{ $t('ui.document') }}</dt><dd>{{ selected.payable_reference || '-' }}</dd>
-          <dt class="text-gray-500">{{ $t('ui.paymentReference') }}</dt><dd>{{ selected.reference_number || '-' }}</dd>
-          <dt class="text-gray-500">{{ $t('ui.paymentDate') }}</dt><dd>{{ formatDate(selected.payment_date) }}</dd>
-          <dt class="text-gray-500">{{ $t('ui.payType') }}</dt><dd>{{ $ui(paymentLabels[selected.payment_type] || selected.payment_type || '-') }}</dd>
-          <dt class="text-gray-500">{{ $t('ui.amount') }}</dt><dd>{{ currency(selected.amount) }}</dd>
-          <dt class="text-gray-500">{{ $t('sales.tax') }}</dt><dd>{{ currency(selected.tax_amount) }}</dd>
-          <dt class="text-gray-500">{{ $t('ui.bankAccount') }}</dt><dd>{{ selected.bank_account?.bank_name || '-' }} {{ selected.bank_account?.account_number || '' }}</dd>
-          <dt class="text-gray-500">{{ $t('projectInvestment.materials.status') }}</dt><dd>{{ $ui(statusLabels[selected.status] || selected.status) }}</dd>
-          <dt class="text-gray-500">{{ $t('ui.recordedBy') }}</dt><dd>{{ selected.user?.name || '-' }}</dd>
-          <dt class="text-gray-500">{{ $t('projectInvestment.progress.notes') }}</dt><dd class="whitespace-pre-wrap break-words">{{ selected.notes || '-' }}</dd>
-        </dl>
-        <div class="flex justify-end mt-6"><button type="button" @click="selected = null" class="btn-secondary">{{ $t('ui.close') }}</button></div>
-      </div>
-    </div>
+
   </div>
 </template>
 
@@ -68,15 +51,16 @@ import { uiText, uiLocale } from '../../utils/uiText';
 
 import { ref, onMounted, onUnmounted } from 'vue';
 import api from '../../services/api';
+import { useRoute } from 'vue-router';
+const route = useRoute();
 const transactions = ref({ data: [] });
-const selected = ref(null);
 const loading = ref(true);
 const error = ref('');
 const defaults = () => ({ search: '', payable_type: '', status: '', start_date: '', end_date: '', per_page: 15 });
-const filters = ref(defaults());
+const filters = ref(Object.fromEntries(Object.entries(defaults()).map(([key, value]) => [key, typeof route.query[key] === 'string' ? route.query[key] : value])));
+if (![15, 25, 50].includes(Number(filters.value.per_page))) filters.value.per_page = 15;
 const typeLabels = { expense: uiText('expenses.title'), sale: uiText("Penjualan"), purchase: uiText("Pembelian"), project_contract: uiText("Kontrak Proyek"), msa_contract: uiText("Kontrak MSA") };
 const statusLabels = { paid: uiText("Lunas"), unpaid: uiText("Belum Dibayar"), cancelled: uiText("Dibatalkan") };
-const paymentLabels = { dp: uiText("Uang Muka"), full: uiText("Pembayaran Penuh"), termin: uiText("Termin"), sharing_profit: uiText("Bagi Hasil") };
 const currency = value => new Intl.NumberFormat(uiLocale(), { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 }).format(Number(value || 0));
 const formatDate = value => value ? new Date(value).toLocaleDateString(uiLocale(), { day: 'numeric', month: 'short', year: 'numeric' }) : '-';
 const statusBadge = status => ({ paid: 'badge-success', unpaid: 'badge-warning', cancelled: 'badge-danger' }[status] || 'badge');
@@ -103,6 +87,6 @@ const loadTransactions = async (page = 1) => {
 const applyFilters = () => { clearTimeout(searchTimer); loadTransactions(); };
 const searchTransactions = () => { clearTimeout(searchTimer); searchTimer = setTimeout(() => loadTransactions(), 300); };
 const resetFilters = () => { filters.value = defaults(); applyFilters(); };
-onMounted(() => loadTransactions());
+onMounted(() => loadTransactions(Math.max(1, Math.floor(Number(route.query.page) || 1))));
 onUnmounted(() => { clearTimeout(searchTimer); latestRequest++; });
 </script>

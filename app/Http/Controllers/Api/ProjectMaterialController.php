@@ -16,6 +16,7 @@ class ProjectMaterialController extends Controller
             ->orderBy('name')
             ->get();
 
+        $shippable = $materials->filter(fn ($m) => !$m->is_service);
         $stats = [
             'total_count' => $materials->count(),
             'total_value' => $materials->sum('total_price'),
@@ -23,8 +24,8 @@ class ProjectMaterialController extends Controller
             'ordered' => $materials->where('status', 'ordered')->count(),
             'received' => $materials->where('status', 'received')->count(),
             'installed' => $materials->where('status', 'installed')->count(),
-            'delivery_progress' => $materials->isEmpty() ? 0 : 
-                round($materials->sum('quantity_received') / max($materials->sum('quantity_planned'), 1) * 100),
+            'delivery_progress' => $shippable->isEmpty() ? 0 : 
+                round($shippable->sum('quantity_received') / max($shippable->sum('quantity_planned'), 1) * 100),
             'installation_progress' => $materials->isEmpty() ? 0 : 
                 round($materials->sum('quantity_installed') / max($materials->sum('quantity_planned'), 1) * 100),
         ];
@@ -40,6 +41,7 @@ class ProjectMaterialController extends Controller
     {
         $required = $update ? 'sometimes|required' : 'required';
         return ['name' => $required.'|string|max:255', 'unit' => 'nullable|string|max:50',
+            'is_service' => 'sometimes|boolean',
             'specification' => 'nullable|string|max:500', 'quantity_planned' => $required.'|integer|min:1',
             'unit_price' => $required.'|numeric|min:0|max:9999999999.99', 'notes' => 'nullable|string|max:5000',
             'expected_delivery_date' => 'nullable|date', 'sort_order' => 'nullable|integer'];
@@ -68,11 +70,14 @@ class ProjectMaterialController extends Controller
     public function store(Request $request, ProjectInvestment $project)
     {
         $data = $request->validate($this->rules());
-        $data['unit'] = $data['unit'] ?? 'pcs';
+        $isService = (bool) ($data['is_service'] ?? false);
+        $data['is_service'] = $isService;
+        $data['unit'] = $data['unit'] ?? ($isService ? 'Jasa' : 'pcs');
         return DB::transaction(function () use ($project, $data) {
             $project = $this->project($project->id);
-            $material = $project->materials()->create($data + ['unit' => 'pcs', 'total_price' => round($data['quantity_planned'] * $data['unit_price'], 2), 'status' => 'pending']);
+            $material = $project->materials()->create($data + ['total_price' => round($data['quantity_planned'] * $data['unit_price'], 2), 'status' => 'pending']);
             $project->calculateTotalValue();
+            app(\App\Services\ProjectSaleSyncService::class)->sync($project->id, auth()->id());
             $this->record($material, 'material_added', null);
             return response()->json($material, 201);
         });
@@ -92,7 +97,9 @@ class ProjectMaterialController extends Controller
             abort_if($quantity != $material->quantity_planned && $shipment && $shipment->status !== 'preparing', 422, 'Shipment quantities are locked after shipping.');
             $data['total_price'] = round($quantity * ($data['unit_price'] ?? $material->unit_price), 2);
             $material->update($data); $material->updateStatus();
-            $project->calculateTotalValue(); $this->record($material, 'material_updated', $before);
+            $project->calculateTotalValue();
+            app(\App\Services\ProjectSaleSyncService::class)->sync($project->id, auth()->id());
+            $this->record($material, 'material_updated', $before);
             return response()->json($material);
         });
     }
@@ -122,6 +129,7 @@ class ProjectMaterialController extends Controller
             abort_if($material->quantity_received > 0 || $material->quantity_installed > 0 || ($shipment && !in_array($shipment->status, ['preparing', 'cancelled'], true)), 422, 'Received or shipped materials must remain in the register.');
             $this->record($material, 'material_deleted', $this->snapshot($material));
             $material->delete(); $project->calculateTotalValue();
+            app(\App\Services\ProjectSaleSyncService::class)->sync($project->id, auth()->id());
             return response()->json(['message' => 'Material deleted.']);
         });
     }

@@ -12,7 +12,8 @@
       <p v-if="correctionMode" class="rounded-lg bg-amber-50 p-3 text-sm text-amber-800">{{ $t('ui.correctReplacementSerialNumbersForAProcessedRmaShipmentHistoryIsPreserved') }}</p>
       <div v-else><label class="block mb-1 text-sm font-medium">{{ $t('ui.inspectionResults') }}</label><select v-model="form.result" required class="input"><option value="normal">{{ $t('ui.itemRestoredReturnShipment') }}</option><option value="replace">{{ $t('ui.itemReplacementRequired') }}</option></select></div>
       <div v-if="!correctionMode"><label class="block mb-1 text-sm font-medium">{{ $t('ui.inspectionNotes') }}</label><textarea v-model="form.condition" required maxlength="5000" rows="4" class="input"></textarea></div>
-      <div v-if="form.result === 'replace'"><label class="block mb-1 text-sm font-medium">{{ $t('ui.replacementSerialNumber') }}</label><textarea v-model="replacementSerials" required rows="3" class="input" :placeholder="$t('ui.enterOneSerialNumberPerLine')"></textarea><p class="mt-1 text-xs text-slate-500">{{ $t('ui.content') }} {{ rma.quantity }} {{ $t('ui.serialNumbersRmaOriginalShipmentAndWarrantySerialNumbersAreUpdatedAutomaticallyPreviousSerial') }}</p></div>
+      <div v-if="correctionMode && form.result === 'replace'"><label class="block mb-1 text-sm font-medium">{{ $t('ui.replacementSerialNumber') }}</label><textarea v-model="replacementSerials" required rows="3" class="input" :placeholder="$t('ui.enterOneSerialNumberPerLine')"></textarea><p class="mt-1 text-xs text-slate-500">{{ $t('ui.serialNumbersRmaOriginalShipmentAndWarrantySerialNumbersAreUpdatedAutomaticallyPreviousSerial') }}</p></div>
+      <p v-if="!correctionMode && form.result === 'replace'" class="rounded-lg bg-blue-50 p-3 text-sm text-blue-800">{{ $t('rmaShipping.inspectionHelp') }}</p>
       <p class="text-sm text-slate-500">{{ $t('ui.barangYangSudahDiperiksaAkanMasukKeDeliveryUntukProsesPengiriman') }}</p>
       <p v-if="error" class="text-sm text-red-700">{{ $ui(error) }}</p>
       <button :disabled="saving || rma.status === 'rejected'" class="btn-primary">{{ saving ? $t('sales.saving') : correctionMode ? $t('ui.saveReplacementSerialNumbers') : $t('ui.saveInspectionResults') }}</button>
@@ -47,7 +48,8 @@ const save = async () => {
   error.value = '';
   try {
     const payload = { ...form.value };
-    if (payload.result === 'replace') payload.replacement_serial_numbers = replacementSerials.value.split(/[\n,]+/).map(sn => sn.trim()).filter(Boolean);
+    const serials = replacementSerials.value.split(/[\n,]+/).map(sn => sn.trim()).filter(Boolean);
+    if (payload.result === 'replace' && (serials.length || correctionMode.value)) payload.replacement_serial_numbers = serials;
     await api.post(`/rmas/${route.params.id}/${correctionMode.value ? 'replacement-serials' : 'inspect'}`, payload);
     saved.value = true;
   } catch (err) { error.value = Object.values(err.response?.data?.errors || {}).flat()[0] || err.response?.data?.message || uiText("Gagal menyimpan hasil pengecekan."); }

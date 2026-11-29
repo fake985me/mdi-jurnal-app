@@ -4,11 +4,12 @@
         <!-- Tabs -->
         <div class="border-b border-gray-200 mb-4">
           <nav class="flex -mb-px overflow-x-auto">
+            <router-link v-if="['installation', 'design_build'].includes(selectedProject?.type)" :to="{ name: 'ProjectInstallation', params: { id: selectedProject.id } }" class="px-4 py-2 text-sm font-medium whitespace-nowrap text-indigo-600">{{ t('installation.title') }}</router-link>
             <button @click="activeTab = 'overview'" :class="['px-4 py-2 text-sm font-medium border-b-2 whitespace-nowrap', activeTab === 'overview' ? 'border-purple-600 text-purple-600' : 'border-transparent text-gray-500 hover:text-gray-700']">
               {{ t('projectInvestment.tabs.overview') }}
             </button>
             <button @click="activeTab = 'items'" :class="['px-4 py-2 text-sm font-medium border-b-2 whitespace-nowrap', activeTab === 'items' ? 'border-purple-600 text-purple-600' : 'border-transparent text-gray-500 hover:text-gray-700']">
-              {{ t('projectInvestment.tabs.items') }} ({{ selectedProject?.items?.length || 0 }})
+              {{ t('projectInvestment.tabs.items') }} ({{ selectedProject?.item_register?.length ?? ((selectedProject?.items?.length || 0) + (selectedProject?.materials?.length || 0)) }})
             </button>
             <button @click="activeTab = 'materials'; loadMaterials()" :class="['px-4 py-2 text-sm font-medium border-b-2 whitespace-nowrap', activeTab === 'materials' ? 'border-purple-600 text-purple-600' : 'border-transparent text-gray-500 hover:text-gray-700']">
               {{ t('projectInvestment.tabs.materials') }} ({{ selectedProject?.materials?.length || 0 }})
@@ -28,7 +29,7 @@
           <!-- PO Info -->
           <div v-if="selectedProject?.po_number" class="p-4 bg-blue-50 rounded-lg">
             <h4 class="font-semibold text-blue-800 mb-2">📋 {{ t('projectInvestment.po.title') }}</h4>
-            <div class="grid grid-cols-3 gap-4 text-sm">
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4 text-sm">
               <div><span class="text-gray-500">{{ t('projectInvestment.po.number') }}:</span> <strong>{{ selectedProject?.po_number }}</strong></div>
               <div><span class="text-gray-500">{{ t('projectInvestment.po.value') }}:</span> <strong class="text-blue-600">{{ formatCurrency(selectedProject?.po_value) }}</strong></div>
               <div><span class="text-gray-500">{{ t('projectInvestment.po.date') }}:</span> {{ formatDate(selectedProject?.po_date) }}</div>
@@ -74,11 +75,11 @@
             </div>
             <div><span class="text-gray-500">{{ t('projectInvestment.totalValue') }}:</span> <strong class="text-lg text-green-600">{{ formatCurrency(selectedProject?.total_value) }}</strong></div>
             <div v-if="selectedProject?.approved_at"><span class="text-gray-500">{{ t('projectInvestment.approvedAt') }}:</span> {{ formatDate(selectedProject?.approved_at) }}</div>
-            <div class="col-span-2" v-if="selectedProject?.scope_of_work">
+            <div class="sm:col-span-2" v-if="selectedProject?.scope_of_work">
               <span class="text-gray-500">{{ t('projectInvestment.scopeOfWork') }}:</span>
               <p class="text-gray-700 mt-1 whitespace-pre-wrap">{{ selectedProject?.scope_of_work }}</p>
             </div>
-            <div class="col-span-2" v-if="selectedProject?.description">
+            <div class="sm:col-span-2" v-if="selectedProject?.description">
               <span class="text-gray-500">{{ t('projectInvestment.description') }}:</span>
               <p class="text-gray-700 mt-1">{{ selectedProject?.description }}</p>
             </div>
@@ -89,8 +90,9 @@
     <div v-show="activeTab === 'history'"><slot name="history" /></div>
         <!-- Materials Tab -->
         <div v-show="activeTab === 'materials'" class="space-y-4">
+          <p class="text-sm text-blue-700">{{ t('projectManual.materialsHelp') }}</p>
           <!-- Materials Stats -->
-          <div class="grid grid-cols-5 gap-2 text-center text-xs">
+          <div class="grid grid-cols-2 sm:grid-cols-5 gap-2 text-center text-xs">
             <div class="p-2 bg-gray-50 rounded"><span class="font-bold">{{ materialStats.total_count || 0 }}</span> {{ $t('sales.total') }}</div>
             <div class="p-2 bg-yellow-50 rounded"><span class="font-bold text-yellow-600">{{ materialStats.pending || 0 }}</span> {{ $t('labels.pending') }}</div>
             <div class="p-2 bg-blue-50 rounded"><span class="font-bold text-blue-600">{{ materialStats.ordered || 0 }}</span> {{ $t('projectInvestment.materials.statusOrdered') }}</div>
@@ -125,7 +127,10 @@
             <tbody class="divide-y">
               <tr v-for="mat in materials" :key="mat.id">
                 <td class="px-3 py-2">
-                  <div class="font-medium">{{ mat.name }}</div>
+                  <div class="font-medium flex items-center gap-2">
+                    <span>{{ mat.name }}</span>
+                    <span v-if="mat.is_service" class="rounded-full bg-indigo-100 px-2 py-0.5 text-[11px] font-semibold text-indigo-700">{{ $t('projectService.badge') }}</span>
+                  </div>
                   <div class="text-xs text-gray-500">{{ mat.specification || mat.unit }}</div>
                 </td>
                 <td class="px-3 py-2 text-center">{{ mat.quantity_planned }}</td>
@@ -156,11 +161,11 @@
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <label class="block text-sm font-medium text-gray-700 mb-2">{{ $t('ui.deliveryProgress') }} {{ progressForm.delivery }}%</label>
-                <input v-model.number="progressForm.delivery" type="range" min="0" max="100" step="5" class="w-full" />
+                <input v-model.number="progressForm.delivery" :disabled="selectedProject?.progress_management?.delivery === 'installation_report'" type="range" min="0" max="100" step="5" class="w-full" />
               </div>
               <div>
                 <label class="block text-sm font-medium text-gray-700 mb-2">{{ $t('ui.installationProgress') }} {{ progressForm.installation }}%</label>
-                <input v-model.number="progressForm.installation" type="range" min="0" max="100" step="5" class="w-full" />
+                <input v-model.number="progressForm.installation" :disabled="selectedProject?.progress_management?.installation === 'installation_report'" type="range" min="0" max="100" step="5" class="w-full" />
               </div>
             </div>
 
@@ -169,7 +174,8 @@
               <textarea v-model="progressForm.notes" rows="2" class="input" :placeholder="$t('projectInvestment.progress.addNotes')"></textarea>
             </div>
 
-            <button @click="saveProgress" :disabled="savingProgress" class="btn-primary">
+            <router-link v-if="selectedProject?.progress_management" :to="{name: 'ProjectInstallation', params: {id: selectedProject.id}}" class="block text-sm text-indigo-700 underline">{{ t('installation.syncedProgressHelp') }}</router-link>
+            <button v-if="!allProgressManaged" @click="saveProgress" :disabled="savingProgress" class="btn-primary">
               {{ savingProgress ? $t('sales.saving') : $t('projectInvestment.progress.saveUpdate') }}
             </button>
           </div>
@@ -198,7 +204,7 @@
         <!-- Tasks Tab -->
         <div v-show="activeTab === 'tasks'" class="space-y-4">
           <!-- Task Stats -->
-          <div class="grid grid-cols-4 gap-2 text-center text-sm">
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center text-sm">
             <div class="p-2 bg-gray-50 rounded"><span class="font-bold text-gray-600">{{ taskStats.todo || 0 }}</span> {{ $t('labels.todo') }}</div>
             <div class="p-2 bg-blue-50 rounded"><span class="font-bold text-blue-600">{{ taskStats.in_progress || 0 }}</span> {{ $t('labels.in_progress') }}</div>
             <div class="p-2 bg-green-50 rounded"><span class="font-bold text-green-600">{{ taskStats.completed || 0 }}</span> {{ $t('labels.completed') }}</div>
@@ -291,18 +297,20 @@
 <script setup>
 import { uiText, uiLocale } from '../utils/uiText';
 
-import { ref, watch } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import api from '../services/api';
 const props = defineProps({ project: { type: Object, required: true } });
 const emit = defineEmits(['refresh']);
 const { t } = useI18n();
 const selectedProject = ref(props.project);
+const allProgressManaged = computed(() => ['delivery', 'installation'].every(stage => selectedProject.value?.progress_management?.[stage] === 'installation_report'));
 const operationError = ref('');
 const formatCurrency = value => new Intl.NumberFormat(uiLocale(), { style: 'currency', currency: 'IDR' }).format(Number(value || 0));
 const formatDate = value => value ? new Date(value).toLocaleDateString(uiLocale()) : '-';
 // Task Management
 const activeTab = ref('overview');
+defineExpose({ openMaterials: () => { activeTab.value = 'materials'; loadMaterials(); } });
 const tasks = ref([]);
 const taskStats = ref({});
 const loadingTasks = ref(false);
@@ -520,8 +528,8 @@ const saveProgress = async () => {
   savingProgress.value = true;
   try {
     await api.post(`/project-investments/${selectedProject.value.id}/update-progress`, {
-      delivery_progress: progressForm.value.delivery,
-      installation_progress: progressForm.value.installation,
+      ...(selectedProject.value.progress_management?.delivery === 'installation_report' ? {} : {delivery_progress: progressForm.value.delivery}),
+      ...(selectedProject.value.progress_management?.installation === 'installation_report' ? {} : {installation_progress: progressForm.value.installation}),
       notes: progressForm.value.notes,
     });
     progressForm.value.notes = '';

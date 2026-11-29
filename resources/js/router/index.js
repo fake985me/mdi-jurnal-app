@@ -94,6 +94,11 @@ const routes = [
                 component: () => import("../pages/admin/Sales.vue"),
             },
             {
+                path: "sales/create-invoice",
+                name: "SalesInvoiceCreate",
+                redirect: { name: "SalesCreate", query: { type: "invoice" } },
+            },
+            {
                 path: "sales/create",
                 name: "SalesCreate",
                 component: () => import("../pages/admin/SalesCreate.vue"),
@@ -166,12 +171,12 @@ const routes = [
             {
                 path: "rmas",
                 name: "RMAs",
-                component: () => import("../pages/admin/RMAs.vue"),
+                component: () => import("../pages/admin/RMAManagement.vue"),
             },
             {
                 path: "rma-shipments",
                 name: "RMAShipments",
-                component: () => import("../pages/admin/RMAShipments.vue"),
+                redirect: to => ({name: "RMAs", query: {...to.query, tab: "shipments"}, hash: to.hash}),
             },
             {
                 path: "warranties/:id/claim",
@@ -184,14 +189,33 @@ const routes = [
                 component: () => import("../pages/admin/RMAInspection.vue"),
             },
             {
-                path: "project-investments",
+                path: "rmas/bulk-inspection",
+                name: "RMABulkInspection",
+                component: () => import("../pages/admin/RMABulkInspection.vue"),
+            },
+            {
+                path: "projects",
+                alias: "project-investments",
                 name: "ProjectInvestments",
                 component: () => import("../pages/admin/ProjectInvestments.vue"),
             },
             {
-                path: "project-investments/:id",
+                path: "projects/new",
+                alias: "project-investments/new",
+                name: "ProjectCreate",
+                component: () => import("../pages/admin/ProjectCreate.vue"),
+            },
+            {
+                path: "projects/:id",
+                alias: "project-investments/:id",
                 name: "ProjectInvestmentDetail",
                 component: () => import("../pages/admin/ProjectInvestmentDetail.vue"),
+            },
+            {
+                path: "projects/:id/installation",
+                alias: "project-investments/:id/installation",
+                name: "ProjectInstallation",
+                component: () => import("../pages/admin/ProjectInstallation.vue"),
             },
             {
                 path: "msa-projects",
@@ -219,9 +243,19 @@ const routes = [
                 component: () => import("../pages/admin/Deliveries.vue"),
             },
             {
+                path: "deliveries/groups/:id",
+                name: "DeliveryGroup",
+                component: () => import("../pages/admin/DeliveryGroup.vue"),
+            },
+            {
                 path: "deliveries/:id/serial-numbers",
                 name: "DeliverySerialNumbers",
                 component: () => import("../pages/admin/DeliverySerialNumbers.vue"),
+            },
+            {
+                path: "deliveries/rma-group/:id",
+                name: "RMAGroupSerialNumbers",
+                component: () => import("../pages/admin/RMAGroupSerialNumbers.vue"),
             },
             {
                 path: "history",
@@ -237,6 +271,11 @@ const routes = [
                 path: "accounting/transactions",
                 name: "AccountingTransactions",
                 component: () => import("../pages/admin/AccountingTransactions.vue"),
+            },
+            {
+                path: "accounting/transactions/:id",
+                name: "AccountingTransactionDetail",
+                component: () => import("../pages/admin/AccountingTransactionDetail.vue"),
             },
             {
                 path: "bank-accounts",

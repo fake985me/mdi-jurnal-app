@@ -11,6 +11,7 @@ class SaleItem extends Model
 
     protected $fillable = [
         'sale_id',
+        'project_material_id',
         'product_id',
         'quantity',
         'unit_price',

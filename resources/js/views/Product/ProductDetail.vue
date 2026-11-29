@@ -3,7 +3,7 @@
     <div class="w-full mx-auto py-8 lg:py-16">
       <div class="max-w-6xl mx-auto">
         <!-- Judul Produk -->
-        <h3 class="text-2xl text-center font-bold mb-4 text-gray-900 pt-20 sm:pt-10">
+        <h3 class="text-xl sm:text-2xl text-center font-bold mb-4 text-gray-900 pt-2">
           {{ selectedProduct?.title || product.title }}
         </h3>
 

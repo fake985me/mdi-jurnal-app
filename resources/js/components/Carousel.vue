@@ -10,26 +10,26 @@
         <div class="bg-slate-300/20 absolute inset-0 z-0"></div>
 
         <!-- Konten -->
-        <div class="relative z-10 h-full flex flex-col justify-center items-center text-center px-4 m-4">
+        <div class="relative z-10 h-full flex flex-col justify-center items-center text-center px-12 sm:px-16 py-6">
           <div
             v-if="slides[currentIndex].imgLeft || slides[currentIndex].midLeft || slides[currentIndex].midRight || slides[currentIndex].imgRight"
-            class="flex flex-col md:flex-row items-center justify-center gap-6 w-full max-w-6xl mx-auto">
+            class="grid grid-cols-2 md:flex items-center justify-center gap-3 sm:gap-6 w-full max-w-5xl mx-auto">
             <img v-if="slides[currentIndex].imgLeft" :src="slides[currentIndex].imgLeft"
-              class="w-52 max-w-[220px] h-auto animate-fadeInLeft" />
+              class="w-28 sm:w-40 md:w-52 max-w-[200px] mx-auto h-auto animate-fadeInLeft" />
             <img v-if="slides[currentIndex].midLeft" :src="slides[currentIndex].midLeft"
-              class="w-72 max-w-[140px] h-auto animate-fadeInLeft" />
+              class="w-24 sm:w-32 md:w-36 max-w-[140px] mx-auto h-auto animate-fadeInLeft" />
             <img v-if="slides[currentIndex].midRight" :src="slides[currentIndex].midRight"
-              class="w-82 max-w-[160px] h-auto animate-fadeInRight" />
+              class="w-28 sm:w-36 md:w-40 max-w-[160px] mx-auto h-auto animate-fadeInRight" />
             <img v-if="slides[currentIndex].imgRight" :src="slides[currentIndex].imgRight"
-              class="w-90 max-w-[180px] h-auto animate-fadeInRight" />
+              class="w-28 sm:w-40 md:w-44 max-w-[180px] mx-auto h-auto animate-fadeInRight" />
           </div>
 
-          <div v-if="slides[currentIndex].centerImg" class="mb-4">
-            <img :src="slides[currentIndex].centerImg" class="w-90 md:w-[620px] mx-auto animate-fadeInDown" />
+          <div v-if="slides[currentIndex].centerImg" class="mb-3 sm:mb-4 w-full flex justify-center">
+            <img :src="slides[currentIndex].centerImg" class="w-64 sm:w-96 md:w-[560px] max-w-[80vw] h-auto mx-auto animate-fadeInDown object-contain" />
           </div>
 
           <p
-            class="text-2xl mt-4 animate-fadeInUp max-w-2xl mx-auto drop-shadow-[0_2px_3px_rgba(101,101,223,0.8)] text-shadow-xl text-shadow-sky-300">
+            class="text-base sm:text-xl md:text-2xl mt-3 sm:mt-4 animate-fadeInUp max-w-2xl mx-auto drop-shadow-[0_2px_3px_rgba(101,101,223,0.8)] text-shadow-xl text-shadow-sky-300">
             {{ slides[currentIndex].text }}
           </p>
         </div>
@@ -150,16 +150,11 @@ onUnmounted(() => {
 
 <style scoped>
 #hero {
-  height: 80vh;
+  min-height: 360px;
+  height: clamp(380px, calc(100dvh - 4.5rem), 760px);
   background: #000;
   position: relative;
   overflow: hidden;
-}
-
-@media (max-height: 500px) {
-  #hero {
-    height: 150vh;
-  }
 }
 
 /* Animasi sederhana */

@@ -13,10 +13,14 @@ class RMAShipment extends Model
 
     protected $fillable = [
         'shipment_code',
+        'shipment_group_id',
         'rma_id',
         'product_id',
         'quantity',
         'serial_numbers',
+        'product_numbers',
+        'damaged_serial_numbers',
+        'damage_notes',
         'tracking_number',
         'courier',
         'status',
@@ -32,6 +36,8 @@ class RMAShipment extends Model
     protected $casts = [
         'quantity' => 'integer',
         'serial_numbers' => 'array',
+        'product_numbers' => 'array',
+        'damaged_serial_numbers' => 'array',
         'shipped_date' => 'date',
         'delivered_date' => 'date',
     ];

@@ -1,7 +1,7 @@
 <template>
   <!-- ISP Customer Section -->
   <section id="ispcustomer" class="bg-white">
-    <div class="max-w-5xl mx-auto px-2 py-20 space-y-12">
+    <div class="max-w-5xl mx-auto px-4 sm:px-6 py-16 sm:py-20 space-y-12">
       <h1 class="text-center text-3xl font-bold tracking-tight sm:text-4xl text-gray-900">
         {{ $t('ui.ispCustomer') }}
       </h1>
@@ -49,7 +49,7 @@
             <h2 class="text-2xl font-bold tracking-tight text-gray-800 underline underline-offset-auto">{{ project.title }}</h2>
             <p class="text-base text-gray-700">{{ project.description }}</p>
           </div>
-          <div class="w-[full] sm:w-auto max-w-md">
+          <div class="w-full sm:w-auto max-w-md flex justify-center">
             <img v-if="project.image_url" :src="project.image_url" :alt="project.title"
               class="w-[240px] h-auto max-h-[140px] object-cover rounded-xl shadow-2xl ring-1 ring-black ring-opacity-5" />
           </div>
@@ -78,7 +78,7 @@
             <h2 class="text-2xl font-bold tracking-tight text-gray-800 underline underline-offset-auto">{{ fttx.title }}</h2>
             <p class="text-base text-gray-700">{{ fttx.description }}</p>
           </div>
-          <div class="w-[full] sm:w-auto max-w-md">
+          <div class="w-full sm:w-auto max-w-md flex justify-center">
             <img v-if="fttx.image_url" :src="fttx.image_url" :alt="fttx.title"
               class="w-[240px] h-auto max-h-[140px] object-cover rounded-xl shadow-2xl ring-1 ring-black ring-opacity-5" />
           </div>

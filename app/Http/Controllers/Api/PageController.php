@@ -75,6 +75,25 @@ class PageController extends Controller
                 $query->visible()->ordered();
             }])
             ->firstOrFail();
+
+        $page->makeHidden([
+            'created_by',
+            'updated_by',
+            'template_id',
+            'is_published',
+            'published_at',
+            'created_at',
+            'updated_at',
+        ]);
+
+        $page->sections->each(function ($section) {
+            $section->makeHidden([
+                'page_id',
+                'is_visible',
+                'created_at',
+                'updated_at',
+            ]);
+        });
             
         return response()->json($page);
     }

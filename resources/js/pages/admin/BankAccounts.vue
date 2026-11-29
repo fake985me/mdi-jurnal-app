@@ -1,7 +1,7 @@
 <template>
   <div class="space-y-6">
     <!-- Header -->
-    <div class="flex justify-between items-center">
+    <div class="flex flex-wrap justify-between items-center gap-3">
       <div>
         <h2 class="text-2xl font-bold bg-linear-to-r from-blue-600 to-indigo-600 bg-clip-text text-transparent">
           {{ $t('pageTitles.BankAccounts') }}
@@ -182,7 +182,7 @@
         <h3 class="text-xl font-bold mb-4 text-gray-900">{{ editingId ? $t('common.edit') : $t('common.add') }} {{ $t('pageTitles.BankAccounts') }}</h3>
 
         <form @submit.prevent="saveAccount" class="space-y-4">
-          <div class="grid grid-cols-2 gap-4">
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label class="block text-sm font-medium text-gray-700 mb-1">{{ $t('ui.bankName') }}</label>
               <input v-model="form.bank_name" type="text" required class="input" placeholder="BCA, Mandiri, BNI..." />

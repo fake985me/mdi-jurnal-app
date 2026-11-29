@@ -2,7 +2,7 @@
   
   <div class="space-y-6">
     <!-- Header -->
-    <div class="flex justify-between items-center">
+    <div class="flex flex-wrap justify-between items-center gap-3">
       <h2 class="text-2xl font-bold text-gray-900">{{ $t('pageTitles.CmsSolutions') }}</h2>
       <button
         @click="openAddModal"
@@ -111,7 +111,7 @@
             />
           </div>
 
-          <div class="grid grid-cols-2 gap-4">
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label class="block text-sm font-medium text-gray-700 mb-1">{{ $t('ui.order') }}</label>
               <input

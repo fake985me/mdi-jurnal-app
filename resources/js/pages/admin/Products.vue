@@ -1,14 +1,11 @@
 <template>
     <div class="space-y-6" :class="{ 'products-form-tab': formPage }">
         <!-- Header -->
-        <div class="flex justify-between items-center">
+        <div class="flex flex-wrap justify-between items-center gap-3">
             <div>
-                <h2
-                    class="text-2xl font-bold bg-linear-to-r from-indigo-600 to-purple-600 bg-clip-text text-transparent">
-                    {{ $t('pageTitles.Products') }}</h2>
                 <p class="text-sm text-gray-600 mt-1">{{ $t('ui.manageYourProductCatalogStockLevelsAndCategories') }}</p>
             </div>
-            <div class="flex gap-2">
+            <div class="flex flex-wrap gap-2">
                 <!-- Excel Buttons -->
                 <button v-if="activeTab === 'products'" @click="downloadExcel"
                     class="px-4 py-2.5 bg-linear-to-r from-green-600 to-green-700 text-white rounded-lg hover:from-green-700 hover:to-green-800 transition-all duration-200 shadow-md hover:shadow-lg flex items-center gap-2 text-sm font-medium">
@@ -56,8 +53,8 @@
         </div>
 
         <!-- Tabs -->
-        <div class="border-b border-gray-200">
-            <nav class="-mb-px flex space-x-8">
+        <div class="border-b border-gray-200 overflow-x-auto">
+            <nav class="-mb-px flex space-x-6 sm:space-x-8 min-w-max">
                 <button @click="activeTab = 'products'" :class="[
                     'py-4 px-1 border-b-2 font-medium text-sm transition-colors duration-200',
                     activeTab === 'products'
@@ -791,7 +788,7 @@
                 </div>
 
                 <form @submit.prevent="submitAdjustment" class="space-y-4">
-                    <div class="grid grid-cols-2 gap-4">
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                         <div>
                             <label class="block text-sm font-medium text-gray-700 mb-1">{{ $t('ui.type2') }}</label>
                             <select v-model="adjustForm.adjustment_type" required class="input">

@@ -1,18 +1,18 @@
 <template>
-  <div class="page-form-container">
+  <div class="page-form-container min-w-0">
     <!-- Header Bar -->
-    <div class="fixed top-0 left-64 right-0 bg-white border-b border-gray-200 z-50 shadow-sm">
-      <div class="flex justify-between items-center px-6 py-3">
-        <div class="flex items-center gap-4">
-          <router-link to="/dashboard/pages" class="text-gray-600 hover:text-gray-900">
+    <div class="sticky top-0 bg-white border-b border-gray-200 z-30 shadow-xs -mx-3 sm:-mx-4 lg:-mx-5 px-3 sm:px-6 py-3 mb-4">
+      <div class="flex flex-wrap justify-between items-center gap-3">
+        <div class="flex items-center gap-3 sm:gap-4 min-w-0">
+          <router-link to="/dashboard/pages" class="text-gray-600 hover:text-gray-900 text-sm shrink-0">
             {{ $t('ui.back') }}
           </router-link>
-          <div class="border-l border-gray-300 pl-4">
-            <h1 class="text-lg font-bold text-gray-900">{{ isEdit ? $t('pageTitles.PageEdit') : $t('pageTitles.PageCreate') }}</h1>
-            <p class="text-xs text-gray-500">{{ page.title || $t('ui.untitledPage') }}</p>
+          <div class="border-l border-gray-300 pl-3 sm:pl-4 min-w-0">
+            <h1 class="text-base sm:text-lg font-bold text-gray-900 truncate">{{ isEdit ? $t('pageTitles.PageEdit') : $t('pageTitles.PageCreate') }}</h1>
+            <p class="text-xs text-gray-500 truncate">{{ page.title || $t('ui.untitledPage') }}</p>
           </div>
         </div>
-        <div class="flex items-center gap-3">
+        <div class="flex flex-wrap items-center gap-2">
           <!-- Responsive Preview Selector (only in preview mode) -->
           <div v-if="showPreview" class="flex items-center gap-2 px-3 py-2 bg-gray-100 rounded-lg">
             <button
@@ -93,12 +93,12 @@
     </div>
 
     <!-- Main Content -->
-    <div v-else class="pt-16">
+    <div v-else>
       <!-- Preview Mode -->
-      <div v-if="showPreview" class="preview-container bg-gray-100 flex justify-center items-start min-h-screen py-8">
+      <div v-if="showPreview" class="preview-container bg-gray-100 flex justify-center items-start min-h-[70dvh] py-4 sm:py-8 overflow-x-auto">
         <div
           :class="[
-            'preview-frame bg-white shadow-2xl transition-all duration-300',
+            'preview-frame bg-white shadow-2xl transition-all duration-300 max-w-full',
             previewMode === 'mobile' ? 'w-[375px]' : '',
             previewMode === 'tablet' ? 'w-[768px]' : '',
             previewMode === 'desktop' ? 'w-full max-w-[1440px]' : ''

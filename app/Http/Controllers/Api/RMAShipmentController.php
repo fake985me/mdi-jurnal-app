@@ -112,8 +112,29 @@ class RMAShipmentController extends Controller
         return response()->json($shipment);
     }
 
+    public function saveSerialNumbers(Request $request, $id)
+    {
+        $data = $request->validate([
+            'damaged_serial_numbers' => 'required|array|min:1',
+            'damaged_serial_numbers.*' => 'required|string|max:255|distinct:ignore_case',
+            'damage_notes' => 'required|string|max:5000',
+            'serial_numbers' => 'sometimes|array',
+            'serial_numbers.*' => 'required|string|max:255|distinct:ignore_case',
+            'product_numbers' => 'sometimes|array',
+            'product_numbers.*' => 'nullable|string|max:255',
+        ]);
+        try {
+            $shipment = app(\App\Services\RMAShipmentSerialService::class)->save(RMAShipment::findOrFail($id),
+                $data['damaged_serial_numbers'], $data['damage_notes'], $data['serial_numbers'] ?? null, $data['product_numbers'] ?? null);
+            return response()->json(['shipment' => $shipment, 'message' => 'SN barang asal, SN pengiriman, dan keterangan kerusakan disimpan.']);
+        } catch (\RuntimeException $error) {
+            return response()->json(['message' => $error->getMessage()], 422);
+        }
+    }
+
     public function updateStatus(Request $request, $id)
     {
+        \App\Services\DeliveryGroupService::assertDirectAccess('rma-'.$id);
         $data = $request->validate([
             'status' => 'required|in:preparing,shipped,in_transit,delivered,cancelled',
             'tracking_number' => 'nullable|string|max:100',
@@ -122,6 +143,9 @@ class RMAShipmentController extends Controller
         try {
             return DB::transaction(function () use ($request, $id, $data) {
                 $shipment = RMAShipment::whereKey($id)->lockForUpdate()->firstOrFail();
+                if ($shipment->shipment_group_id && (int) $request->attributes->get('rma_group_context') !== (int) $shipment->shipment_group_id) {
+                    throw new \RuntimeException('Gunakan status pengiriman gabungan untuk memproses RMA ini.');
+                }
                 $target = $data['status'] === 'preparing' ? 'pending' : $data['status'];
                 if ($target !== $shipment->status) {
                     if (in_array($shipment->status, ['delivered', 'cancelled'], true) ||
@@ -138,7 +162,7 @@ class RMAShipmentController extends Controller
                         $shipment->refresh();
                     }
                     if ($target === 'delivered') {
-                        $response = $this->markDelivered($id);
+                        $response = $this->markDelivered($id, $request->attributes->get('rma_group_context'));
                         if ($response->status() >= 400) {
                             throw new \RuntimeException($response->getData()->message);
                         }
@@ -170,7 +194,7 @@ class RMAShipmentController extends Controller
                 $import = new RMAReplacementSerialImport($shipment);
                 Excel::import($import, $request->file('file'));
                 return response()->json([
-                    'message' => count($shipment->serial_numbers ?? []).' SN pengganti berhasil disimpan dan diperbarui pada pengiriman asal serta garansi.',
+                    'message' => count($shipment->serial_numbers ?? []).' SN pengiriman, SN barang rusak, dan keterangan kerusakan berhasil disimpan.',
                     'shipment' => $shipment->fresh(['rma.sale', 'product']),
                     'errors' => [],
                 ]);
@@ -182,6 +206,7 @@ class RMAShipmentController extends Controller
 
     public function ship(Request $request, $id, bool $requireShippingDetails = true)
     {
+        \App\Services\DeliveryGroupService::assertDirectAccess('rma-'.$id);
         $validated = $request->validate([
             'tracking_number' => ($requireShippingDetails ? 'required' : 'nullable').'|string|max:100',
             'courier' => ($requireShippingDetails ? 'required' : 'nullable').'|string|max:100',
@@ -190,13 +215,19 @@ class RMAShipmentController extends Controller
         DB::beginTransaction();
         try {
             $shipment = RMAShipment::whereKey($id)->lockForUpdate()->firstOrFail();
+            \App\Services\DeliveryGroupService::assertDirectAccess('rma-'.$id);
 
             if ($shipment->status !== 'pending') {
                 throw new \RuntimeException('Shipment hanya bisa dikonfirmasi satu kali saat berstatus pending');
             }
+            if ($shipment->shipment_group_id && (int) $request->attributes->get('rma_group_context') !== (int) $shipment->shipment_group_id) {
+                throw new \RuntimeException('Gunakan pengiriman gabungan untuk mengirim RMA ini.');
+            }
 
             $rma = RMA::whereKey($shipment->rma_id)->lockForUpdate()->firstOrFail();
             $returnNormal = $rma->inspected_at && $rma->resolution === 'repair';
+            $shipment->setRelation('rma', $rma);
+            app(\App\Services\RMAShipmentSerialService::class)->assertReady($shipment);
             if ($rma->status !== 'processed' || ($rma->resolution !== 'replace' && !$returnNormal)) {
                 throw new \RuntimeException('RMA harus diproses dengan resolution replace sebelum shipment dikonfirmasi');
             }
@@ -224,12 +255,14 @@ class RMAShipmentController extends Controller
         }
     }
 
-    public function markDelivered($id)
+    public function markDelivered($id, ?int $groupContext = null)
     {
+        \App\Services\DeliveryGroupService::assertDirectAccess('rma-'.$id);
         DB::beginTransaction();
         try {
             $shipment = RMAShipment::whereKey($id)->lockForUpdate()->firstOrFail();
 
+            if ($shipment->shipment_group_id && $groupContext !== (int) $shipment->shipment_group_id) throw new \RuntimeException('Konfirmasi penerimaan melalui pengiriman gabungan.');
             if (!in_array($shipment->status, ['shipped', 'in_transit'], true)) {
                 throw new \RuntimeException('Hanya shipment yang sudah dikirim yang dapat ditandai delivered');
             }

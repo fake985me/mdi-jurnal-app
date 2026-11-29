@@ -22,7 +22,17 @@ class ProjectController extends Controller
             $query->where('category', $request->query('category'));
         }
 
-        return response()->json($query->get());
+        $projects = $query->get();
+
+        $projects->each(function ($project) {
+            $project->makeHidden([
+                'is_active',
+                'created_at',
+                'updated_at',
+            ]);
+        });
+
+        return response()->json($projects);
     }
 
     public function store(Request $request)

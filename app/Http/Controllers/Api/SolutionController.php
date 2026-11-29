@@ -12,12 +12,23 @@ class SolutionController extends Controller
     public function index()
     {
         $solutions = Solution::ordered()->get();
+
         return response()->json($solutions);
     }
 
     public function publicIndex()
     {
         $solutions = Solution::active()->ordered()->get();
+
+        $solutions = Solution::active()->ordered()->get();
+
+        $solutions->each(function ($solution) {
+            $solution->makeHidden([
+                'is_active',
+                'created_at',
+                'updated_at',
+            ]);
+        });
         return response()->json($solutions);
     }
 

@@ -8,25 +8,14 @@ import axios from 'axios';
 window.axios = axios;
 
 window.axios.defaults.headers.common['X-Requested-With'] = 'XMLHttpRequest';
+window.axios.defaults.withCredentials = true;
 
-// Use environment variable or fallback to current window location
-// In production (Render), this will use the current domain
-// In development, you can set VITE_API_URL=http://localhost:8000
-window.axios.defaults.baseURL = import.meta.env.VITE_API_URL || window.location.origin;
+// Session cookies and CSRF initialization must use the same origin as the API.
+// A stale VITE_API_URL can otherwise send login requests to another server.
+window.axios.defaults.baseURL = window.location.origin;
 
-// Add token to all requests
-window.axios.interceptors.request.use(
-    (config) => {
-        const token = localStorage.getItem('auth_token');
-        if (token) {
-            config.headers.Authorization = `Bearer ${token}`;
-        }
-        return config;
-    },
-    (error) => {
-        return Promise.reject(error);
-    }
-);
+// Remove tokens left by previous builds. Authentication now uses HttpOnly cookies.
+localStorage.removeItem('auth_token');
 
 /**
  * Echo exposes an expressive API for subscribing to channels and listening

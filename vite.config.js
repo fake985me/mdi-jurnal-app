@@ -4,18 +4,15 @@ import vue from "@vitejs/plugin-vue";
 
 export default defineConfig({
     server: {
-        host: "0.0.0.0",
+        host: "127.0.0.1",
         port: 5173,
         strictPort: true,
-        origin: "http://192.168.15.27:5173",
-        hmr: {
-            host: "192.168.15.27",
-        },
         cors: {
             origin: [
-                "http://192.168.15.27:8000",
                 "http://127.0.0.1:8000",
                 "http://localhost:8000",
+                "http://127.0.0.1:8010",
+                "http://localhost:8010",
             ],
         },
     },

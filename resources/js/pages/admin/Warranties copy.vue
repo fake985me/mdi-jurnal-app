@@ -1,7 +1,7 @@
 <template>
   <div class="space-y-0">
     <!-- Top Header -->
-    <div class="flex justify-between items-center mb-4">
+    <div class="flex flex-wrap justify-between items-center gap-3 mb-4">
       <div>
         <h2 class="text-2xl font-bold bg-gradient-to-r from-indigo-600 to-purple-600 bg-clip-text text-transparent">
           {{ $t('pageTitles.Warranties') }}
@@ -209,8 +209,8 @@
                   <div class="text-[11px] text-slate-400">{{ sale.invoice?.invoice_date ? $t('ui.invoiceDate') : $t('ui.transactionDate') }}</div>
                 </td>
                 <td class="px-4 py-3">
-                  <template v-if="sale.items && sale.items.length">
-                    <div v-for="(item, i) in sale.items.slice(0,2)" :key="i" class="text-xs text-slate-700">
+                  <template v-if="warrantyItems(sale).length">
+                    <div v-for="(item, i) in warrantyItems(sale).slice(0,2)" :key="i" class="text-xs text-slate-700">
                       <div>{{ item.product ? item.product.title : $t('sales.product') }} <span class="text-slate-400">x{{ item.quantity }}</span></div>
                       <div class="mt-1 flex flex-wrap gap-1">
                         <span :class="['rounded-full px-2 py-0.5 text-[10px] font-semibold', warrantyInfo(sale, item).active ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-600']">
@@ -227,7 +227,7 @@
                         </span>
                       </div>
                     </div>
-                    <div v-if="sale.items.length > 2" class="text-[11px] text-slate-400">+{{ sale.items.length - 2 }} {{ $t('ui.more') }}</div>
+                    <div v-if="warrantyItems(sale).length > 2" class="text-[11px] text-slate-400">+{{ warrantyItems(sale).length - 2 }} {{ $t('ui.more') }}</div>
                   </template>
                   <span v-else class="text-slate-400 text-xs">-</span>
                 </td>
@@ -389,11 +389,14 @@ const productSearchQueries = ref({})
 
 const statusOptions = ['all', 'pending', 'completed', 'cancelled']
 
+const warrantyItems = (sale) => (sale.items || []).filter(item => item.product_id !== null && item.product_id !== undefined && item.product_id !== '')
+
 const loadSales = async () => {
   loading.value = true
   try {
     const response = await api.get('/sales', { params: { per_page: 1000, include_warranty_status: true } })
-    allSales.value = response.data.data || response.data || []
+    const rawSales = response.data.data || response.data || []
+    allSales.value = rawSales.filter(sale => warrantyItems(sale).length > 0 || (sale.warranties || []).length > 0)
   } catch (err) {
     console.error('Gagal memuat penjualan:', err)
   } finally {
@@ -524,7 +527,7 @@ const exportExcel = () => {
   const headers = [uiText("Faktur"), uiText("Pelanggan"), uiText("Telepon"), uiText("Tanggal"), uiText("Gudang"), uiText("Status"), uiText("Pajak"), 'Subtotal (Rp)', uiText("Total Keseluruhan (Rp)")]
   const data = [headers]
   rows.forEach(s => {
-    const items = (s.items || []).map(i => (i.product ? i.product.title : (i.product_name || uiText("Produk"))) + ' x' + i.quantity).join('; ')
+    const items = warrantyItems(s).map(i => (i.product ? i.product.title : (i.product_name || uiText("Produk"))) + ' x' + i.quantity).join('; ')
     data.push([
       s.invoice_number || '',
       s.customer_name  || '',
@@ -565,7 +568,7 @@ const formatDate = (d) => {
 const purchaseDate = (sale) => sale.invoice?.invoice_date || sale.sale_date
 const splitSerials = (serials) => String(serials || '').split(',').map(sn => sn.trim()).filter(Boolean)
 const claimStatusLabel = (status) => ({ pending: 'Menunggu pengecekan', approved: uiText("Disetujui"), received: uiText("Barang diterima"), processed: uiText("Menunggu pengiriman"), completed: uiText("Selesai"), rejected: uiText("Ditolak") }[status] || status)
-const productList = (sale) => (sale.items || []).flatMap(item => {
+const productList = (sale) => warrantyItems(sale).flatMap(item => {
   const records = (sale.warranties || []).filter(record => Number(record.product_id) === Number(item.product_id))
   const deliveryItems = (sale.delivery?.items || []).filter(record => Number(record.product_id) === Number(item.product_id))
   const units = records.length ? records : deliveryItems.length ? deliveryItems : [item]

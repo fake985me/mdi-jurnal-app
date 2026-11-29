@@ -7,6 +7,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Log;
 use App\Mail\TwoFactorCodeMail;
+use Illuminate\Support\Facades\Hash;
 
 class TwoFactorCode extends Model
 {
@@ -48,21 +49,34 @@ class TwoFactorCode extends Model
         // Create the code record (expires in 10 minutes)
         $twoFactorCode = static::create([
             'user_id' => $user->id,
-            'code' => $code,
+            'code' => Hash::make($code),
             'expires_at' => now()->addMinutes(10),
         ]);
 
-        // Send email with the code (with error handling for development environments)
-        try {
-            Mail::to($user->email)->send(new TwoFactorCodeMail($code, $user));
-        } catch (\Exception $e) {
-            // Log the error but don't fail the login process
-            Log::warning('Failed to send 2FA email: ' . $e->getMessage());
-            // In development, log the code so testing can continue
-            if (config('app.debug')) {
-                Log::info("2FA Code for {$user->email}: {$code}");
+        try { Mail::to($user->email)->send(new TwoFactorCodeMail($code, $user));
+            } catch (\Exception $e) {
+                Log::error('Failed to send 2FA email', [
+                    'user_id' => $user->id,
+                    'exception' => get_class($e),
+            ]);
+        $twoFactorCode->delete();
+            throw new \RuntimeException(
+                'Gagal mengirim kode verifikasi. Silakan coba lagi.', 0,
+        $e
+            );
             }
-        }
+
+        // Send email with the code (with error handling for development environments)
+        // try {
+        //     Mail::to($user->email)->send(new TwoFactorCodeMail($code, $user));
+        // } catch (\Exception $e) {
+            // Log the error but don't fail the login process
+            // Log::warning('Failed to send 2FA email: ' . $e->getMessage());
+            // In development, log the code so testing can continue
+            // if (config('app.debug')) {
+            //     Log::info("2FA Code for {$user->email}: {$code}");
+            // }
+        // }
 
         return $twoFactorCode;
     }
@@ -88,10 +102,16 @@ class TwoFactorCode extends Model
      */
     public static function findValidCode(int $userId, string $code): ?self
     {
-        return static::where('user_id', $userId)
-            ->where('code', $code)
-            ->whereNull('used_at')
-            ->where('expires_at', '>', now())
-            ->first();
+        $otp = static::where('user_id', $userId)
+                ->whereNull('used_at')
+                ->where('expires_at', '>', now())
+                ->latest('id')
+                ->first();
+
+        if (! $otp || ! Hash::check($code, $otp->code)) {
+                return null;
+        }
+
+        return $otp;
     }
 }

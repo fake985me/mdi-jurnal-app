@@ -2,7 +2,7 @@
   <div class="space-y-6">
     <template v-if="!formPage && !confirmPage">
     <!-- Header -->
-    <div class="flex justify-between items-center">
+    <div class="flex flex-wrap justify-between items-center gap-3">
       <h2 class="text-2xl font-bold text-gray-900">{{ $t('pageTitles.Categories') }}</h2>
       <div class="flex gap-3">
         <button

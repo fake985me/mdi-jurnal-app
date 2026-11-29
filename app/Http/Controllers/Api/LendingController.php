@@ -86,7 +86,31 @@ class LendingController extends Controller
     public function show($id)
     {
         $lending = Lending::with(['product', 'user', 'returns'])->findOrFail($id);
-        return response()->json($lending);
+        return response()->json(app(\App\Services\LendingSerialService::class)->data($lending));
+    }
+
+    public function saveSerialNumbers(Request $request, $id)
+    {
+        $data = $request->validate(['serial_numbers' => 'required|array|min:1', 'serial_numbers.*' => 'required|string|max:255',
+            'product_numbers' => 'sometimes|array', 'product_numbers.*' => 'nullable|string|max:255']);
+        try { return response()->json(app(\App\Services\LendingSerialService::class)->save((int) $id, $data['serial_numbers'], $data['product_numbers'] ?? null)); }
+        catch (\RuntimeException $error) { return response()->json(['message' => $error->getMessage()], 422); }
+    }
+
+    public function serialTemplate($id)
+    {
+        $lending = Lending::with('product')->findOrFail($id);
+        return \Maatwebsite\Excel\Facades\Excel::download(new \App\Exports\LendingSerialTemplate($lending), 'serial_template_'.$lending->lending_code.'.xlsx');
+    }
+
+    public function importSerialNumbers(Request $request, $id)
+    {
+        $request->validate(['file' => 'required|mimes:xlsx,xls,csv|max:5120']);
+        $lending = Lending::with('product')->findOrFail($id);
+        try {
+            \Maatwebsite\Excel\Facades\Excel::import(new \App\Imports\LendingSerialImport($lending), $request->file('file'));
+            return response()->json(['lending' => app(\App\Services\LendingSerialService::class)->data($lending->fresh()), 'errors' => []]);
+        } catch (\RuntimeException $error) { return response()->json(['message' => $error->getMessage()], 422); }
     }
 
     public function processReturn(Request $request, $id)

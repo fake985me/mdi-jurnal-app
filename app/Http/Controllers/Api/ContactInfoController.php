@@ -17,6 +17,16 @@ class ContactInfoController extends Controller
         }
 
         $contacts = $query->get();
+
+        if ($request->is('api/guest/contact-info')) {
+            $contacts->each(function ($contact) {
+            $contact->makeHidden([
+                'is_active',
+                'created_at',
+                'updated_at',
+                ]);
+            });
+        }
         return response()->json($contacts);
     }
 

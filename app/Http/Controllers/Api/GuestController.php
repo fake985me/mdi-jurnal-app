@@ -81,48 +81,116 @@ class GuestController extends Controller
      */
     public function categories()
     {
-        $dbCategories = \App\Models\Category::with(['subCategories' => function ($q) {
-            $q->orderBy('name');
-        }])->orderBy('name')->get();
+        // $dbCategories = \App\Models\Category::with(['subCategories' => function ($q) {
+        //     $q->orderBy('name');
+        // }])->orderBy('name')->get();
+
+        // $result = [];
+
+        // foreach ($dbCategories as $cat) {
+        //     $subsObjects = $cat->subCategories->map(function ($sub) {
+        //         return ['id' => $sub->id, 'name' => $sub->name];
+        //     })->filter(fn($s) => !empty($s['name']))->values()->toArray();
+
+        //     $result[$cat->name] = [
+        //         'id'             => $cat->id,
+        //         'name'           => $cat->name,
+        //         'title'          => $cat->name,
+        //         'sub_categories' => $subsObjects,
+        //     ];
+        // }
+
+        // Ambil kategori dan subkategori hanya dari produk publik aktif.
+        $publicProducts = \App\Models\PublicProduct::where('is_active', true)
+            ->get(['category', 'sub_category']);
 
         $result = [];
 
-        foreach ($dbCategories as $cat) {
-            $subsObjects = $cat->subCategories->map(function ($sub) {
-                return ['id' => $sub->id, 'name' => $sub->name];
-            })->filter(fn($s) => !empty($s['name']))->values()->toArray();
+        foreach ($publicProducts as $product) {
+            $catNames = array_map('trim', explode('|', $product->category ?? ''));
+            $subNames = array_map('trim', explode('|', $product->sub_category ?? ''));
 
-            $result[$cat->name] = [
-                'id'             => $cat->id,
-                'name'           => $cat->name,
-                'title'          => $cat->name,
-                'sub_categories' => $subsObjects,
-            ];
-        }
+            foreach ($catNames as $idx => $catName) {
+                if ($catName === '') {
+                    continue;
+                }
 
-        // Also ensure categories from active PublicProduct (including multi-category with |) are included
-        $publicProducts = \App\Models\PublicProduct::where('is_active', true)->get(['category', 'sub_category']);
-        foreach ($publicProducts as $p) {
-            $catNames = array_map('trim', explode('|', $p->category ?? ''));
-            $subNames = array_map('trim', explode('|', $p->sub_category ?? ''));
-
-            foreach ($catNames as $idx => $cName) {
-                if (empty($cName)) continue;
-                if (!isset($result[$cName])) {
-                    $result[$cName] = [
-                        'id'             => null,
-                        'name'           => $cName,
-                        'title'          => $cName,
+                if (!isset($result[$catName])) {
+                    $result[$catName] = [
+                        'id' => null,
+                        'name' => $catName,
+                        'title' => $catName,
                         'sub_categories' => [],
                     ];
                 }
-                $sName = $subNames[$idx] ?? ($subNames[0] ?? null);
-                $existingNames = array_column($result[$cName]['sub_categories'], 'name');
-                if ($sName && !in_array($sName, $existingNames)) {
-                    $result[$cName]['sub_categories'][] = ['id' => null, 'name' => $sName];
+
+            $subName = $subNames[$idx] ?? ($subNames[0] ?? null);
+
+                if ($subName !== null && $subName !== '') {
+                    $existingNames = array_column(
+                        $result[$catName]['sub_categories'],
+                        'name'
+                    );
+
+                    if (!in_array($subName, $existingNames, true)) {
+                        $result[$catName]['sub_categories'][] = [
+                            'id' => null,
+                            'name' => $subName,
+                        ];
+                    }
                 }
             }
         }
+
+        // $publicProducts = \App\Models\PublicProduct::where('is_active', true)
+        //     ->get(['category', 'sub_category']);
+
+        // $result = [];
+
+        // foreach ($catNames as $idx => $catName) {
+        //     if ($catName === '') {
+        //         continue;
+        //     }
+        //     if (!isset($result[$catName])) {
+        //         $result[$catName] = [
+        //             'id' => null,
+        //             'name' => $catName,
+        //             'title' => $catName,
+        //             'sub_category' => [],
+        //         ];
+        //     }
+
+        //     $subName = $subNames[$idx] ?? ($subNames[0] ?? null);
+        //     if ($subName !== null && $subName !== '') {
+        //         $existingNames = array_column(
+        //             $result
+        //         );
+        //     }
+        // }
+
+        // // Also ensure categories from active PublicProduct (including multi-category with |) are included
+        // $publicProducts = \App\Models\PublicProduct::where('is_active', true)->get(['category', 'sub_category']);
+        // foreach ($publicProducts as $p) {
+        //     $catNames = array_map('trim', explode('|', $p->category ?? ''));
+        //     $subNames = array_map('trim', explode('|', $p->sub_category ?? ''));
+
+        //     foreach ($catNames as $idx => $cName) {
+        //         if (empty($cName)) continue;
+        //         if (!isset($result[$cName])) {
+        //             $result[$cName] = [
+        //                 'id'             => null,
+        //                 'name'           => $cName,
+        //                 'title'          => $cName,
+        //                 'sub_categories' => [],
+        //             ];
+        //         }
+        //         $sName = $subNames[$idx] ?? ($subNames[0] ?? null);
+        //         $existingNames = array_column($result[$cName]['sub_categories'], 'name');
+        //         if ($sName && !in_array($sName, $existingNames)) {
+        //             $result[$cName]['sub_categories'][] = ['id' => null, 'name' => $sName];
+        //         }
+        //     }
+        // }
 
         return response()->json(array_values($result));
     }

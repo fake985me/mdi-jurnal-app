@@ -1,16 +1,6 @@
 <template>
   <div class="space-y-6">
     <!-- Header -->
-    <div class="flex justify-between items-center">
-      <h2 class="text-2xl font-bold text-gray-900">{{ $t('pageTitles.Stock') }}</h2>
-      <button
-        v-if="activeTab === 'regular'"
-        @click="showTransactionModal = true"
-        class="px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 transition-colors"
-      >
-        {{ $t('ui.recordTransaction') }}
-      </button>
-    </div>
 
     <!-- Summary Cards (only for Regular Stock tab) -->
     <div v-if="activeTab === 'regular'" class="grid grid-cols-1 md:grid-cols-4 gap-4">

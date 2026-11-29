@@ -95,7 +95,7 @@ class DeliveryController extends Controller
      */
     private function generateWarrantyCode($productId)
     {
-        return 'WRN-' . now()->format('Ymd') . '-' . $productId . '-' . strtoupper(substr(uniqid(), -4));
+        return Warranty::generateUniqueCode($productId);
     }
 
     /**
@@ -104,29 +104,45 @@ class DeliveryController extends Controller
     private function autoCreateWarranties(Delivery $delivery, array $items)
     {
         $warrantiesCreated = 0;
-        $sale = Sale::with('invoice')->find($delivery->sale_id);
+        $saleId = $delivery->sale_id;
+        if (!$saleId) {
+            return 0;
+        }
+        $sale = Sale::with('invoice')->find($saleId);
+        $products = [];
+        $existingKeys = [];
+        foreach (Warranty::where('sale_id', $saleId)->get(['product_id', 'serial_number']) as $existingWarranty) {
+            $sn = strtolower(trim((string) $existingWarranty->serial_number));
+            if ($sn !== '') {
+                $existingKeys[$existingWarranty->product_id . ':' . $sn] = true;
+            }
+        }
+
+        $purchaseDate = $sale?->invoice?->invoice_date
+            ?? $sale?->sale_date
+            ?? $delivery->shipped_date
+            ?? now();
+        $startDate = Carbon::parse($purchaseDate);
 
         foreach ($items as $item) {
-            $serialNumber = $item['serial_number'] ?? null;
-            if (empty($serialNumber)) {
+            $serialNumber = trim((string) ($item['serial_number'] ?? ''));
+            if ($serialNumber === '') {
                 continue;
             }
 
             $productId = $item['product_id'];
-            $saleId = $delivery->sale_id;
+            $lookupKey = $productId . ':' . strtolower($serialNumber);
 
             // Skip if warranty already exists for this sale + product + serial_number
-            $existing = Warranty::where('sale_id', $saleId)
-                ->where('product_id', $productId)
-                ->where('serial_number', $serialNumber)
-                ->first();
-
-            if ($existing) {
+            if (isset($existingKeys[$lookupKey])) {
                 continue;
             }
 
-            // Get product for warranty period
-            $product = Product::find($productId);
+            // Get product for warranty period (cached per product_id)
+            if (!array_key_exists($productId, $products)) {
+                $products[$productId] = Product::find($productId);
+            }
+            $product = $products[$productId];
             if (!$product) {
                 continue;
             }
@@ -137,11 +153,6 @@ class DeliveryController extends Controller
                 continue;
             }
 
-            $purchaseDate = $sale?->invoice?->invoice_date
-                ?? $sale?->sale_date
-                ?? $delivery->shipped_date
-                ?? now();
-            $startDate = Carbon::parse($purchaseDate);
             $endDate = $startDate->copy()->addMonthsNoOverflow($warrantyMonths);
 
             Warranty::create([
@@ -157,6 +168,7 @@ class DeliveryController extends Controller
                 'notes' => 'Auto-created from delivery ' . ($delivery->tracking_number ?? $delivery->id),
             ]);
 
+            $existingKeys[$lookupKey] = true;
             $warrantiesCreated++;
         }
 
@@ -184,6 +196,7 @@ class DeliveryController extends Controller
         DB::beginTransaction();
         try {
             $sale = Sale::with('items.product')->findOrFail($validated['sale_id']);
+            if ($sale->sale_kind === 'service') throw new \RuntimeException('Penjualan jasa MSA tidak dikirim sebagai barang. Gunakan tiket client.');
 
             // Allow only pending or completed sales
             if (!in_array($sale->status, ['pending', 'completed'])) {
@@ -219,7 +232,7 @@ class DeliveryController extends Controller
             
             // If no items provided, create from sale items (backward compatibility)
             if (empty($items)) {
-                foreach ($sale->items as $saleItem) {
+                foreach ($sale->items->whereNotNull('product_id') as $saleItem) {
                     DeliveryItem::create([
                         'delivery_id' => $delivery->id,
                         'product_id' => $saleItem->product_id,
@@ -238,6 +251,7 @@ class DeliveryController extends Controller
 
                 // Auto-create warranties for items with serial numbers
                 $warrantiesCreated = $this->autoCreateWarranties($delivery, $items);
+                app(\App\Services\ProjectSaleSyncService::class)->syncSerialsFromDelivery($delivery);
             }
 
             DB::commit();
@@ -265,6 +279,7 @@ class DeliveryController extends Controller
     public function update(Request $request, $id)
     {
         $delivery = Delivery::with('sale')->findOrFail($id);
+        \App\Services\DeliveryGroupService::assertDirectAccess('sale-'.$delivery->sale_id);
 
         $validated = $request->validate([
             'status' => 'required|in:preparing,shipped,in_transit,delivered,cancelled',
@@ -281,11 +296,18 @@ class DeliveryController extends Controller
         DB::beginTransaction();
         try {
             $sale = Sale::lockForUpdate()->find($delivery->sale_id);
+            \App\Services\DeliveryGroupService::assertDirectAccess('sale-'.$delivery->sale_id);
             if (!$sale || $sale->status === 'cancelled') {
                 throw new \RuntimeException('Pengiriman tidak dapat diubah karena penjualan dibatalkan atau dihapus.');
             }
             $delivery = Delivery::lockForUpdate()->findOrFail($id);
             $delivery->setRelation('sale', $sale);
+            if ($sale->project_investment_id && !empty($validated['items'])) {
+                $planned = $sale->items->whereNotNull('product_id')->groupBy('product_id')->map(fn ($rows) => $rows->sum('quantity'))->sortKeys()->all();
+                $submitted = collect($validated['items'])->groupBy('product_id')->map(fn ($rows) => $rows->sum('quantity'))->sortKeys()->all();
+                if ($planned != $submitted) throw new \RuntimeException('Jumlah dan produk pengiriman harus sesuai barang pada penjualan project.');
+            }
+            app(\App\Services\ProjectSaleStockService::class)->transition($sale, $validated['status'], $validated['from_warehouse_id'] ?? null);
             // Update delivery items with serial numbers if provided
             if (!empty($validated['items'])) {
                 // Update existing items or create new ones
@@ -311,6 +333,7 @@ class DeliveryController extends Controller
 
                 // Auto-create warranties for new serial numbers
                 $warrantiesCreated = $this->autoCreateWarranties($delivery, $validated['items']);
+                app(\App\Services\ProjectSaleSyncService::class)->syncSerialsFromDelivery($delivery);
             }
 
             unset($validated['items']);
@@ -343,7 +366,7 @@ class DeliveryController extends Controller
     public function importSerialNumbers(Request $request, $id)
     {
         $request->validate([
-            'file' => 'required|mimes:xlsx,xls,csv|max:5120',
+            'file' => 'required|mimes:xlsx,xls,csv|max:61440',
         ]);
 
         $delivery = Delivery::with(['sale.items.product', 'items'])->findOrFail($id);
@@ -385,8 +408,11 @@ class DeliveryController extends Controller
         } catch (\Exception $e) {
             DB::rollBack();
             \Log::error('Serial Import Error: ' . $e->getMessage() . ' | Trace: ' . $e->getTraceAsString());
+            $safeMessage = $e instanceof \Illuminate\Database\QueryException
+                ? 'Terjadi konflik data saat menyimpan nomor seri atau garansi. Silakan coba lagi.'
+                : $e->getMessage();
             return response()->json([
-                'message' => 'Gagal import serial numbers: ' . $e->getMessage(),
+                'message' => 'Gagal import serial numbers: ' . $safeMessage,
             ], 422);
         }
     }
@@ -394,12 +420,13 @@ class DeliveryController extends Controller
     /**
      * Download serial number template for a delivery
      */
-    public function downloadSerialTemplate($id)
+    public function downloadSerialTemplate(Request $request, $id)
     {
+        $validated = $request->validate(['box_sizes' => 'sometimes|array', 'box_sizes.*' => 'integer|min:1|max:100000']);
         $delivery = Delivery::with(['sale.items.product'])->findOrFail($id);
 
         return Excel::download(
-            new DeliverySerialTemplate($delivery),
+            new DeliverySerialTemplate($delivery, $validated['box_sizes'] ?? []),
             'serial_template_' . ($delivery->tracking_number ?? $delivery->id) . '.xlsx'
         );
     }

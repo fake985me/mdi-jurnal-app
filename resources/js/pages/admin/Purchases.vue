@@ -183,7 +183,7 @@
                 </thead>
                 <tbody>
                   <tr v-for="item in selectedPurchase.items" :key="item.id" class="border-b border-slate-100">
-                    <td class="cell">{{ item.product?.title || item.product?.name || '—' }}</td>
+                    <td class="cell">{{ item.product?.title || item.product?.name || item.description || '—' }}</td>
                     <td class="cell text-right">{{ item.quantity }}</td>
                     <td class="cell text-right">{{ money(item.unit_price) }}</td>
                     <td class="cell text-right">{{ money(item.subtotal) }}</td>

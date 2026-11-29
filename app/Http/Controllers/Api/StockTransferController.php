@@ -144,6 +144,7 @@ class StockTransferController extends Controller
      */
     public function startTransfer(StockTransfer $stockTransfer)
     {
+        \App\Services\DeliveryGroupService::assertDirectAccess('transfer-'.$stockTransfer->id);
         if ($stockTransfer->project_investment_item_id) {
             try { return response()->json(['transfer' => app(\App\Services\ProjectStockTransferService::class)->transition($stockTransfer, 'in_transit')]); }
             catch (\Exception $error) { return response()->json(['message' => $error->getMessage()], 422); }
@@ -197,6 +198,7 @@ class StockTransferController extends Controller
      */
     public function completeTransfer(Request $request, StockTransfer $stockTransfer)
     {
+        \App\Services\DeliveryGroupService::assertDirectAccess('transfer-'.$stockTransfer->id);
         if ($stockTransfer->project_investment_item_id) {
             try { return response()->json(['transfer' => app(\App\Services\ProjectStockTransferService::class)->transition($stockTransfer, 'completed')]); }
             catch (\Exception $error) { return response()->json(['message' => $error->getMessage()], 422); }
@@ -248,6 +250,7 @@ class StockTransferController extends Controller
      */
     public function cancelTransfer(Request $request, StockTransfer $stockTransfer)
     {
+        \App\Services\DeliveryGroupService::assertDirectAccess('transfer-'.$stockTransfer->id);
         if ($stockTransfer->project_investment_item_id) {
             try { return response()->json(['transfer' => app(\App\Services\ProjectStockTransferService::class)->transition($stockTransfer, 'cancelled')]); }
             catch (\Exception $error) { return response()->json(['message' => $error->getMessage()], 422); }

@@ -12,12 +12,22 @@ class ProjectItemController extends Controller
 {
     public function show($id)
     {
-        $project = ProjectInvestment::with(['items.product', 'items.transfers', 'warehouse'])->findOrFail($id);
+        $project = ProjectInvestment::with(['items.product', 'items.transfers', 'materials', 'warehouse'])->findOrFail($id);
+        if (\Illuminate\Support\Facades\Schema::hasColumn('sales', 'project_investment_id') &&
+            \Illuminate\Support\Facades\Schema::hasTable('deliveries') &&
+            \Illuminate\Support\Facades\Schema::hasTable('delivery_items')) {
+            $project->load('sale.delivery.items');
+            if ($project->sale?->delivery && $project->items->contains(fn ($item) => empty($item->serial_numbers))) {
+                DB::transaction(fn () => app(\App\Services\ProjectSaleSyncService::class)->syncSerialsFromDelivery($project->sale->delivery));
+                $project->load('items.product');
+            }
+        }
         return response()->json(['project' => $project, 'changes' => ProjectItemChange::where('project_investment_id', $id)->latest('id')->get()]);
     }
 
     public function store(Request $request, $id)
     {
+        $this->guardProjectSale($id);
         $data = $request->validate([
             'product_id' => 'required|exists:products,id', 'quantity' => 'required|integer|min:1',
             'unit_price' => 'required|numeric|min:0', 'notes' => 'nullable|string|max:5000',
@@ -63,9 +73,68 @@ class ProjectItemController extends Controller
                 if ($item->serial_numbers) throw new \RuntimeException('SN sudah dicatat. Gunakan penggantian barang untuk mengganti unit.');
                 if (count($data['serial_numbers']) !== $item->quantity) throw new \RuntimeException('Isi satu SN untuk setiap unit pada item ini.');
                 $this->checkSerials($project, $item->product_id, $data['serial_numbers']);
-                $item->update($data);
-                foreach ($item->transfers()->where('project_action', 'allocation')->whereIn('status', ['pending', 'in_transit'])->get() as $transfer) $transfer->update(['serial_numbers' => $data['serial_numbers']]);
-                $this->log($project, $item, 'serials', $item->quantity, [], $data['serial_numbers'], 'Pencatatan SN awal');
+                $cleanSerials = array_values(array_map('trim', $data['serial_numbers']));
+                $item->update(['serial_numbers' => $cleanSerials]);
+                foreach ($item->transfers()->where('project_action', 'allocation')->whereIn('status', ['pending', 'in_transit'])->get() as $transfer) $transfer->update(['serial_numbers' => $cleanSerials]);
+                if (\Illuminate\Support\Facades\Schema::hasColumn('sales', 'project_investment_id') &&
+                    \Illuminate\Support\Facades\Schema::hasTable('deliveries') &&
+                    \Illuminate\Support\Facades\Schema::hasTable('delivery_items')) {
+                    $sale = $project->sale()->with('delivery')->first();
+                    if ($sale?->delivery) {
+                        $delivery = $sale->delivery;
+                        foreach ($cleanSerials as $sn) {
+                            $exists = \App\Models\DeliveryItem::where('delivery_id', $delivery->id)
+                                ->where('product_id', $item->product_id)
+                                ->whereRaw('LOWER(TRIM(serial_number)) = ?', [strtolower($sn)])
+                                ->exists();
+                            if ($exists) continue;
+                            $placeholder = \App\Models\DeliveryItem::where('delivery_id', $delivery->id)
+                                ->where('product_id', $item->product_id)
+                                ->where(fn ($q) => $q->whereNull('serial_number')->orWhere('serial_number', ''))
+                                ->lockForUpdate()
+                                ->first();
+                            if ($placeholder && $placeholder->quantity <= 1) $placeholder->delete();
+                            elseif ($placeholder) $placeholder->decrement('quantity');
+                            \App\Models\DeliveryItem::create([
+                                'delivery_id' => $delivery->id,
+                                'product_id' => $item->product_id,
+                                'quantity' => 1,
+                                'serial_number' => $sn,
+                            ]);
+                        }
+                        $totalPlanned = (int) $sale->items()->where('product_id', $item->product_id)->sum('quantity');
+                        $recorded = (int) \App\Models\DeliveryItem::where('delivery_id', $delivery->id)->where('product_id', $item->product_id)->sum('quantity');
+                        if ($totalPlanned > $recorded) {
+                            \App\Models\DeliveryItem::create(['delivery_id' => $delivery->id, 'product_id' => $item->product_id, 'quantity' => $totalPlanned - $recorded]);
+                        }
+                        if (\Illuminate\Support\Facades\Schema::hasTable('warranties')) {
+                            $product = \App\Models\Product::find($item->product_id);
+                            $months = (int) ($product?->warranty_period_months ?? 12);
+                            if ($product && $months > 0) {
+                                $start = \Illuminate\Support\Carbon::parse($sale->sale_date ?? now());
+                                $end = $start->copy()->addMonthsNoOverflow($months);
+                                foreach ($cleanSerials as $sn) {
+                                    $hasWarranty = \App\Models\Warranty::where('sale_id', $sale->id)->where('product_id', $item->product_id)->where('serial_number', $sn)->exists();
+                                    if (!$hasWarranty) {
+                                        \App\Models\Warranty::create([
+                                            'warranty_code' => \App\Models\Warranty::generateUniqueCode($item->product_id),
+                                            'serial_number' => $sn,
+                                            'product_id' => $item->product_id,
+                                            'sale_id' => $sale->id,
+                                            'user_id' => auth()->id(),
+                                            'warranty_period_months' => $months,
+                                            'start_date' => $start,
+                                            'end_date' => $end,
+                                            'status' => 'active',
+                                            'notes' => 'Auto-created from project ' . $project->project_code,
+                                        ]);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                $this->log($project, $item, 'serials', $item->quantity, [], $cleanSerials, 'Pencatatan SN awal');
                 return response()->json($item);
             });
         } catch (\Exception $e) { return response()->json(['message' => $e->getMessage()], 422); }
@@ -105,6 +174,7 @@ class ProjectItemController extends Controller
 
     public function valuation(Request $request, $id, $itemId)
     {
+        $this->guardProjectSale($id, true);
         $data = $request->validate(['unit_price' => 'required|numeric|min:0|max:9999999999.99', 'notes' => 'nullable|string|max:5000']);
         return DB::transaction(function () use ($id, $itemId, $data) {
             $project = $this->project($id);
@@ -115,6 +185,7 @@ class ProjectItemController extends Controller
             $log = $this->log($project, $item, 'valuation', $item->quantity, [], [], $data['notes'] ?? null);
             $log->update(['details' => ['product' => $item->product?->title, 'before' => $before, 'unit_price' => $item->unit_price, 'total_price' => $item->total_price]]);
             $project->calculateTotalValue();
+            app(\App\Services\ProjectSaleSyncService::class)->sync($project->id, auth()->id());
             return response()->json($item->load(['product', 'transfers']));
         });
     }
@@ -122,8 +193,15 @@ class ProjectItemController extends Controller
     private function project($id): ProjectInvestment
     {
         $project = ProjectInvestment::whereKey($id)->lockForUpdate()->firstOrFail();
-        if (!in_array($project->status, ['approved', 'active'], true)) throw new \RuntimeException('Pengelolaan barang tersedia untuk proyek approved atau active.');
+        abort_unless(in_array($project->status, ['approved', 'active'], true), 422, 'Pengelolaan barang tersedia untuk proyek approved atau active.');
         return $project;
+    }
+    private function guardProjectSale($id, bool $allowValuation = false): void
+    {
+        $project = ProjectInvestment::findOrFail($id);
+        if ($allowValuation && in_array($project->type, ['installation', 'design_build'], true)) return;
+        abort_if($project->customer_id && $project->type !== 'invest', 422,
+            'Barang dan harga project yang memiliki penjualan harus diperbarui bersama dokumen penjualannya.');
     }
     private function checkSerials(ProjectInvestment $project, int $productId, array $serials): void
     {
