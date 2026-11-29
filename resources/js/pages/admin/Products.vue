@@ -3,29 +3,27 @@
         <!-- Header -->
         <div class="flex flex-wrap justify-between items-center gap-3">
             <div>
-                <p class="text-sm text-gray-600 mt-1">{{ $t('ui.manageYourProductCatalogStockLevelsAndCategories') }}</p>
+                <h1 class="text-xl font-semibold tracking-tight text-foreground">{{ $t('pageTitles.Products') }}</h1>
+                <p class="text-sm text-muted-foreground mt-0.5">{{ $t('ui.manageYourProductCatalogStockLevelsAndCategories') }}</p>
             </div>
             <div class="flex flex-wrap gap-2">
                 <!-- Excel Buttons -->
-                <button v-if="activeTab === 'products'" @click="downloadExcel"
-                    class="px-4 py-2.5 bg-linear-to-r from-green-600 to-green-700 text-white rounded-lg hover:from-green-700 hover:to-green-800 transition-all duration-200 shadow-md hover:shadow-lg flex items-center gap-2 text-sm font-medium">
-                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <button v-if="activeTab === 'products'" @click="downloadExcel" class="btn-outline">
+                    <svg class="w-4 h-4 text-emerald-600 dark:text-emerald-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
                             d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
                     </svg>
                     {{ $t('projectInvestment.actions.export') }}
                 </button>
-                <button v-if="activeTab === 'products'" @click="downloadTemplate"
-                    class="px-4 py-2.5 bg-linear-to-r from-blue-600 to-blue-700 text-white rounded-lg hover:from-blue-700 hover:to-blue-800 transition-all duration-200 shadow-md hover:shadow-lg flex items-center gap-2 text-sm font-medium">
-                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <button v-if="activeTab === 'products'" @click="downloadTemplate" class="btn-outline">
+                    <svg class="w-4 h-4 text-blue-600 dark:text-blue-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
                             d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
                     </svg>
                     Template
                 </button>
-                <label v-if="activeTab === 'products'"
-                    class="px-4 py-2.5 bg-linear-to-r from-amber-500 to-amber-600 text-white rounded-lg hover:from-amber-600 hover:to-amber-700 cursor-pointer transition-all duration-200 shadow-md hover:shadow-lg flex items-center gap-2 text-sm font-medium">
-                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <label v-if="activeTab === 'products'" class="btn-outline cursor-pointer">
+                    <svg class="w-4 h-4 text-amber-600 dark:text-amber-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
                             d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" />
                     </svg>
@@ -35,18 +33,17 @@
                 <!-- Sync Semua ke Publik -->
                 <button v-if="activeTab === 'products'" @click="syncAllToPublic"
                     :disabled="syncAllLoading"
-                    class="px-4 py-2.5 bg-linear-to-r from-purple-600 to-indigo-600 text-white rounded-lg hover:from-purple-700 hover:to-indigo-700 transition-all duration-200 shadow-md hover:shadow-lg flex items-center gap-2 text-sm font-medium disabled:opacity-50">
+                    class="btn-outline">
                     <svg v-if="syncAllLoading" class="animate-spin w-4 h-4" fill="none" viewBox="0 0 24 24">
                         <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4" fill="none"/>
                         <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"/>
                     </svg>
-                    <svg v-else class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <svg v-else class="w-4 h-4 text-primary" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
                     </svg>
                     {{ syncAllLoading ? $t('ui.syncing') : $t('ui.syncAllToPublic') }}
                 </button>
-                <button v-if="activeTab === 'products'" @click="openProductForm()"
-                    class="px-6 py-2.5 bg-linear-to-r from-indigo-600 to-purple-600 text-white rounded-lg hover:from-indigo-700 hover:to-purple-700 transition-all duration-200 shadow-md hover:shadow-lg font-medium text-sm">
+                <button v-if="activeTab === 'products'" @click="openProductForm()" class="btn-primary">
                     {{ $t('ui.addProduct') }}
                 </button>
             </div>

@@ -115,6 +115,8 @@
         "mainNavigation": "NAVIGASI UTAMA",
         "home": "Beranda",
         "dashboard": "Dasbor",
+        "calendar": "Kalender Jadwal",
+        "kanban": "Kanban Tugas",
         "products": "PRODUK",
         "productList": "Produk",
         "categories": "Kategori",
@@ -161,6 +163,8 @@
         "DeliveryGroup": "Pengiriman Gabungan",
         "ProjectInstallation": "RAB & Progres Instalasi",
         "Dashboard": "Dasbor",
+        "Calendar": "Kalender Jadwal",
+        "Kanban": "Kanban Tugas",
         "Products": "Manajemen Produk",
         "Categories": "Manajemen Kategori",
         "Stock": "Manajemen Stok",
@@ -2733,5 +2737,25 @@
     "authNavigation": {
         "failed": "Halaman berikutnya gagal dimuat. Muat ulang halaman, lalu coba lagi.",
         "reload": "Muat ulang halaman"
+    },
+    "categoriesPage": {
+        "searchPlaceholder": "Cari kategori, subkategori, atau produk...",
+        "expandAll": "Buka Semua",
+        "collapseAll": "Tutup Semua",
+        "newCategory": "Kategori Baru",
+        "inlineHint": "Isi dan simpan langsung tanpa popup",
+        "noSearchMatch": "Tidak ada kategori atau subkategori yang cocok.",
+        "addSub": "Subkategori",
+        "addFirstSub": "Tambah subkategori pertama",
+        "editBtn": "Ubah",
+        "confirmDeleteCategory": "Hapus kategori \"{name}\"?",
+        "confirmDeleteSub": "Hapus subkategori \"{name}\"?",
+        "productsSafeHint": "{count} produk tetap aman",
+        "categorySaved": "Kategori berhasil ditambahkan.",
+        "categoryUpdated": "Kategori berhasil diperbarui.",
+        "categoryDeleted": "Kategori berhasil dihapus.",
+        "subcategorySaved": "Subkategori berhasil ditambahkan.",
+        "subcategoryUpdated": "Subkategori berhasil diperbarui.",
+        "subcategoryDeleted": "Subkategori berhasil dihapus."
     }
 }

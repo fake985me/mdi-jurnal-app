@@ -3,13 +3,13 @@
     <!-- Header -->
     <div class="flex flex-wrap justify-between items-center gap-4">
       <div>
-        <h2 class="text-2xl font-bold bg-gradient-to-r from-purple-600 to-indigo-600 bg-clip-text text-transparent">{{ t('projectsPage.title') }}</h2>
+        <h1 class="text-xl font-semibold tracking-tight text-foreground">{{ t('projectsPage.title') }}</h1>
         <p class="text-sm text-gray-600 mt-1">{{ t('projectsPage.subtitle') }}</p>
       </div>
       <router-link
         v-if="canManage"
         :to="{ name: 'ProjectCreate' }"
-        class="px-6 py-3 bg-gradient-to-r from-purple-600 to-purple-700 text-white rounded-lg hover:from-purple-700 hover:to-purple-800 transition-all duration-200 shadow-md hover:shadow-lg font-medium">
+        class="btn-primary">
         {{ t('projectsPage.newProject') }}
       </router-link>
     </div>
@@ -77,7 +77,7 @@
               <span :class="getStatusBadge(project.status)">{{ $label(project.status) }}</span>
             </td>
             <td class="px-6 py-4 text-right text-sm space-x-2">
-              <router-link :to="{ name: 'ProjectInvestmentDetail', params: { id: project.id } }" :aria-label="`${t('projectsPage.manage')} — ${project.project_name}`" class="inline-flex rounded-lg bg-cyan-600 px-4 py-2 text-white hover:bg-cyan-700 whitespace-nowrap">{{ t('projectsPage.manage') }}</router-link>
+              <router-link :to="{ name: 'ProjectInvestmentDetail', params: { id: project.id } }" :aria-label="`${t('projectsPage.manage')} — ${project.project_name}`" class="btn-outline h-8 px-3 text-xs whitespace-nowrap">{{ t('projectsPage.manage') }}</router-link>
             </td>
           </tr>
           <tr v-if="!projects.data?.length"><td colspan="7" class="px-6 py-12 text-center text-gray-500">{{ t('projectsPage.empty') }}</td></tr>

@@ -3,25 +3,24 @@
     <!-- Top Header -->
     <div class="flex flex-wrap gap-3 justify-between items-center mb-4">
       <div>
-        <h2 class="text-2xl font-bold bg-linear-to-r from-indigo-600 to-purple-600 bg-clip-text text-transparent">
+        <h1 class="text-xl font-semibold tracking-tight text-foreground">
           {{ $t('sales.title') }}
-        </h2>
-        <p class="text-sm text-gray-600 mt-1">{{ $t('ui.manageAndMonitorAllSalesTransactions') }}</p>
+        </h1>
+        <p class="text-sm text-muted-foreground mt-0.5">{{ $t('ui.manageAndMonitorAllSalesTransactions') }}</p>
       </div>
       <div class="flex flex-wrap gap-2">
-      <button v-if="canCreate" @click="$router.push({ name: 'SalesCreate' })"
-        class="px-5 py-2.5 bg-linear-to-r from-green-600 to-emerald-600 text-white rounded-xl hover:from-green-700 hover:to-emerald-700 transition-all duration-200 shadow-md hover:shadow-lg font-semibold text-sm">
-        {{ $t('salesEntry.create') }}
-      </button>
+        <button v-if="canCreate" @click="$router.push({ name: 'SalesCreate' })" class="btn-primary">
+          {{ $t('salesEntry.create') }}
+        </button>
       </div>
     </div>
 
     <!-- SALES TAB -->
-    <div class="bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden mt-4">
+    <div class="rounded-xl border border-border bg-card shadow-card overflow-hidden mt-4">
 
 
       <!-- Sales Summary + Pie Chart Footer -->
-      <div class="border-t border-slate-200 bg-linear-to-br from-slate-50 to-white">
+      <div class="border-b border-border bg-card">
 
         <!-- Donut Chart + Status Cards -->
         <div class="px-4 sm:px-6 py-4 sm:py-5 flex flex-col xl:flex-row items-center gap-4 sm:gap-6 min-w-0">
@@ -30,7 +29,7 @@
           <div class="relative shrink-0 w-32 h-32 sm:w-36 sm:h-36">
             <svg viewBox="0 0 36 36" class="w-full h-full -rotate-90">
               <!-- Background ring -->
-              <circle cx="18" cy="18" r="15.9" fill="none" stroke="#e2e8f0" stroke-width="3.8" />
+              <circle cx="18" cy="18" r="15.9" fill="none" class="stroke-muted" stroke-width="3.8" />
               <!-- Segments -->
               <template v-for="(seg, i) in donutSegments" :key="i">
                 <circle cx="18" cy="18" r="15.9" fill="none" :stroke="seg.color" stroke-width="3.8"
@@ -40,20 +39,19 @@
             </svg>
             <!-- Center label -->
             <div class="absolute inset-0 flex flex-col items-center justify-center">
-              <span class="text-2xl font-bold text-slate-800">{{ allSales.length }}</span>
-              <span class="text-[10px] text-slate-400 font-medium uppercase tracking-wide">{{ $t('sales.total') }}</span>
+              <span class="text-2xl font-bold text-foreground">{{ allSales.length }}</span>
+              <span class="text-[10px] text-muted-foreground font-medium uppercase tracking-wide">{{ $t('sales.total') }}</span>
             </div>
           </div>
 
           <!-- Status Cards -->
           <div class="flex-1 min-w-0 grid grid-cols-1 sm:grid-cols-3 gap-3 w-full">
-            <div v-for="stat in salesStats" :key="stat.label" class="flex items-center gap-3 p-3 rounded-xl border"
-              :style="`border-color: ${stat.borderColor}; background: ${stat.bg}`">
-              <div class="w-3 h-3 rounded-full shrink-0" :style="`background:${stat.color}`"></div>
+            <div v-for="stat in salesStats" :key="stat.label" :class="['flex items-center gap-3 p-3.5 rounded-xl border', stat.cardClass]">
+              <div class="w-2.5 h-2.5 rounded-full shrink-0" :style="`background:${stat.color}`"></div>
               <div class="flex-1 min-w-0">
-                <div class="text-xs font-semibold text-slate-600 uppercase tracking-wide">{{ $ui(stat.label) }}</div>
-                <div class="text-xl font-bold" :style="`color:${stat.color}`">{{ stat.count }}</div>
-                <div class="text-[11px] text-slate-400">Rp {{ formatInt(stat.total) }}</div>
+                <div class="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">{{ $ui(stat.label) }}</div>
+                <div class="text-xl font-bold text-foreground">{{ stat.count }}</div>
+                <div class="text-xs text-muted-foreground">Rp {{ formatInt(stat.total) }}</div>
               </div>
               <div class="text-right">
                 <div class="text-xs font-bold" :style="`color:${stat.color}`">
@@ -65,9 +63,9 @@
 
           <!-- Total summary -->
           <div class="shrink-0 text-right hidden lg:block">
-            <div class="text-xs text-slate-400 uppercase tracking-wide mb-1">{{ $t('sales.grandTotal') }}</div>
-            <div class="text-2xl font-bold text-indigo-700">Rp {{ formatInt(allTotal) }}</div>
-            <div class="text-xs text-slate-400 mt-1">{{ allSales.length }} {{ $t('ui.transactions') }}</div>
+            <div class="text-xs text-muted-foreground uppercase tracking-wide mb-1">{{ $t('sales.grandTotal') }}</div>
+            <div class="text-2xl font-bold text-primary">Rp {{ formatInt(allTotal) }}</div>
+            <div class="text-xs text-muted-foreground mt-1">{{ allSales.length }} {{ $t('ui.transactions') }}</div>
           </div>
         </div>
 
@@ -481,9 +479,9 @@ const filteredTotal = computed(() => filteredSales.value.reduce((s, x) => s + (N
 // ── Pie / Donut chart data ───────────────────────────────────
 const salesStats = computed(() => {
   const statuses = [
-    { key: 'pending', label: uiText("Menunggu"), color: '#3b82f6', bg: '#eff6ff', borderColor: '#bfdbfe' },
-    { key: 'completed', label: uiText("Selesai"), color: '#10b981', bg: '#f0fdf4', borderColor: '#a7f3d0' },
-    { key: 'cancelled', label: uiText("Dibatalkan"), color: '#f43f5e', bg: '#fff1f2', borderColor: '#fecdd3' },
+    { key: 'pending', label: uiText("Menunggu"), color: '#3b82f6', cardClass: 'border-blue-500/20 bg-blue-500/6' },
+    { key: 'completed', label: uiText("Selesai"), color: '#10b981', cardClass: 'border-emerald-500/20 bg-emerald-500/6' },
+    { key: 'cancelled', label: uiText("Dibatalkan"), color: '#f43f5e', cardClass: 'border-rose-500/20 bg-rose-500/6' },
   ]
   return statuses.map(s => {
     const items = allSales.value.filter(x => x.status === s.key)

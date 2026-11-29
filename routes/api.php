@@ -55,6 +55,16 @@ Route::middleware(['auth:sanctum', \App\Http\Middleware\AuthorizeInternalApi::cl
         Route::get('/top-selling-stock', [App\Http\Controllers\Api\DashboardController::class, 'topSellingStock']);
     });
 
+    // DropX Workspace Apps (Kanban & Calendar)
+    Route::prefix('workspace')->group(function () {
+        Route::get('/kanban', [App\Http\Controllers\Api\WorkspaceAppController::class, 'kanban']);
+        Route::post('/kanban/tasks', [App\Http\Controllers\Api\WorkspaceAppController::class, 'storeKanbanTask']);
+        Route::get('/calendar', [App\Http\Controllers\Api\WorkspaceAppController::class, 'calendar']);
+        Route::post('/calendar/events', [App\Http\Controllers\Api\WorkspaceAppController::class, 'storeCalendarEvent']);
+        Route::put('/calendar/events/{event}', [App\Http\Controllers\Api\WorkspaceAppController::class, 'updateCalendarEvent']);
+        Route::delete('/calendar/events/{event}', [App\Http\Controllers\Api\WorkspaceAppController::class, 'destroyCalendarEvent']);
+    });
+
     // Categories
     Route::apiResource('categories', App\Http\Controllers\Api\CategoryController::class);
 

@@ -19,11 +19,13 @@ class Category extends Model
      * Get products that match this category name
      * Note: Products use VARCHAR category field, not foreign key
      */
-    public function getProductsCountAttribute()
+    public function getProductsCountAttribute($value = null)
     {
-        return \DB::table('products')
-            ->where('category', $this->name)
-            ->count();
+        if (array_key_exists('products_count', $this->attributes)) {
+            return (int) $this->attributes['products_count'];
+        }
+
+        return Product::where('category', $this->name)->count();
     }
 
     /**

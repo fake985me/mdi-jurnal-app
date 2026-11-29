@@ -74,6 +74,16 @@ const routes = [
                 component: () => import("../pages/admin/Dashboard.vue"),
             },
             {
+                path: "calendar",
+                name: "Calendar",
+                component: () => import("../pages/admin/Calendar.vue"),
+            },
+            {
+                path: "kanban",
+                name: "Kanban",
+                component: () => import("../pages/admin/Kanban.vue"),
+            },
+            {
                 path: "products",
                 name: "Products",
                 component: () => import("../pages/admin/Products.vue"),

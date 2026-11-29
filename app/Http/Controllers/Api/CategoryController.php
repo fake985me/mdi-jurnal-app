@@ -4,64 +4,91 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\Category;
+use App\Models\Product;
+use App\Models\PublicProduct;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
+use Illuminate\Validation\Rule;
 
 class CategoryController extends Controller
 {
     public function index(Request $request)
     {
-        $query = Category::with(['subCategories.products', 'children']);
+        $query = Category::with([
+            'subCategories' => fn ($q) => $q->orderBy('name')->with([
+                'products' => fn ($pq) => $pq->select('products.id', 'products.title', 'products.sku', 'products.brand', 'products.stock')->orderBy('products.title'),
+            ]),
+            'children',
+        ]);
 
-        // Search
-        if ($request->has('search')) {
-            $search = $request->search;
-            $query->where('name', 'like', "%{$search}%");
+        if ($request->filled('search')) {
+            $search = trim((string) $request->search);
+            $query->where(function ($q) use ($search) {
+                $q->where('name', 'like', "%{$search}%")
+                  ->orWhere('description', 'like', "%{$search}%")
+                  ->orWhereHas('subCategories', fn ($sq) => $sq->where('name', 'like', "%{$search}%"));
+            });
         }
 
         $categories = $query->orderBy('name')->get();
+        $hasProductsDeletedAt = Schema::hasColumn('products', 'deleted_at');
+        $hasPublicDeletedAt = Schema::hasTable('public_products') && Schema::hasColumn('public_products', 'deleted_at');
 
-        // Add product count for each category and subcategory
-        $categories->each(function ($category) {
+        $categories->each(function ($category) use ($hasProductsDeletedAt, $hasPublicDeletedAt) {
             $subCategoryIds = $category->subCategories
                 ? $category->subCategories->pluck('id')->filter()->values()->all()
                 : [];
 
-            // Count products via pivot table (include subcategory links, avoid double-counting)
-            $category->products_count = DB::table('product_category')
-                ->when(!empty($subCategoryIds), function ($query) use ($category, $subCategoryIds) {
-                    $query->where(function ($subQuery) use ($category, $subCategoryIds) {
-                        $subQuery->where('category_id', $category->id)
-                            ->orWhereIn('sub_category_id', $subCategoryIds);
+            $productQuery = DB::table('product_category')
+                ->join('products', 'products.id', '=', 'product_category.product_id')
+                ->when($hasProductsDeletedAt, fn ($q) => $q->whereNull('products.deleted_at'))
+                ->when(!empty($subCategoryIds), function ($q) use ($category, $subCategoryIds) {
+                    $q->where(function ($subQuery) use ($category, $subCategoryIds) {
+                        $subQuery->where('product_category.category_id', $category->id)
+                            ->orWhereIn('product_category.sub_category_id', $subCategoryIds);
                     });
-                }, function ($query) use ($category) {
-                    $query->where('category_id', $category->id);
-                })
-                ->distinct()
-                ->count('product_id');
-            
-            // Also add for public products (include subcategory links, avoid double-counting)
-            $category->public_products_count = DB::table('public_product_category')
-                ->when(!empty($subCategoryIds), function ($query) use ($category, $subCategoryIds) {
-                    $query->where(function ($subQuery) use ($category, $subCategoryIds) {
-                        $subQuery->where('category_id', $category->id)
-                            ->orWhereIn('sub_category_id', $subCategoryIds);
-                    });
-                }, function ($query) use ($category) {
-                    $query->where('category_id', $category->id);
-                })
-                ->distinct()
-                ->count('public_product_id');
-            
-            // Add products_count to each subcategory
+                }, function ($q) use ($category) {
+                    $q->where('product_category.category_id', $category->id);
+                });
+
+            $category->products_count = $productQuery->distinct()->count('product_category.product_id');
+
+            if (Schema::hasTable('public_product_category') && Schema::hasTable('public_products')) {
+                $category->public_products_count = DB::table('public_product_category')
+                    ->join('public_products', 'public_products.id', '=', 'public_product_category.public_product_id')
+                    ->when($hasPublicDeletedAt, fn ($q) => $q->whereNull('public_products.deleted_at'))
+                    ->when(!empty($subCategoryIds), function ($q) use ($category, $subCategoryIds) {
+                        $q->where(function ($subQuery) use ($category, $subCategoryIds) {
+                            $subQuery->where('public_product_category.category_id', $category->id)
+                                ->orWhereIn('public_product_category.sub_category_id', $subCategoryIds);
+                        });
+                    }, function ($q) use ($category) {
+                        $q->where('public_product_category.category_id', $category->id);
+                    })
+                    ->distinct()
+                    ->count('public_product_category.public_product_id');
+            } else {
+                $category->public_products_count = 0;
+            }
+
             if ($category->subCategories) {
-                $category->subCategories->each(function ($subCategory) {
+                $category->subCategories->each(function ($subCategory) use ($hasProductsDeletedAt, $hasPublicDeletedAt) {
                     $subCategory->products_count = DB::table('product_category')
-                        ->where('sub_category_id', $subCategory->id)
-                        ->count();
-                    $subCategory->public_products_count = DB::table('public_product_category')
-                        ->where('sub_category_id', $subCategory->id)
-                        ->count();
+                        ->join('products', 'products.id', '=', 'product_category.product_id')
+                        ->when($hasProductsDeletedAt, fn ($q) => $q->whereNull('products.deleted_at'))
+                        ->where('product_category.sub_category_id', $subCategory->id)
+                        ->distinct()
+                        ->count('product_category.product_id');
+
+                    $subCategory->public_products_count = (Schema::hasTable('public_product_category') && Schema::hasTable('public_products'))
+                        ? DB::table('public_product_category')
+                            ->join('public_products', 'public_products.id', '=', 'public_product_category.public_product_id')
+                            ->when($hasPublicDeletedAt, fn ($q) => $q->whereNull('public_products.deleted_at'))
+                            ->where('public_product_category.sub_category_id', $subCategory->id)
+                            ->distinct()
+                            ->count('public_product_category.public_product_id')
+                        : 0;
                 });
             }
         });
@@ -71,23 +98,30 @@ class CategoryController extends Controller
 
     public function store(Request $request)
     {
+        $request->merge([
+            'name' => trim((string) $request->input('name', '')),
+            'description' => $request->filled('description') ? trim((string) $request->input('description')) : null,
+        ]);
+
         $validated = $request->validate([
-            'name' => 'required|string|max:100|unique:categories,name',
-            'description' => 'nullable|string',
+            'name' => ['required', 'string', 'max:100', Rule::unique('categories', 'name')],
+            'description' => 'nullable|string|max:1000',
             'parent_id' => 'nullable|exists:categories,id',
         ]);
 
         $category = Category::create($validated);
+        $category->setRelation('subCategories', collect());
+        $category->setAttribute('products_count', 0);
+        $category->setAttribute('public_products_count', 0);
 
         return response()->json($category, 201);
     }
 
     public function show($id)
     {
-        $category = Category::findOrFail($id);
-
-        // Get products that match this category
+        $category = Category::with('subCategories')->findOrFail($id);
         $category->setAttribute('products_count', DB::table('products')
+            ->when(Schema::hasColumn('products', 'deleted_at'), fn ($q) => $q->whereNull('deleted_at'))
             ->where('category', $category->name)
             ->count());
 
@@ -98,63 +132,115 @@ class CategoryController extends Controller
     {
         $category = Category::findOrFail($id);
 
+        $request->merge([
+            'name' => trim((string) $request->input('name', '')),
+            'description' => $request->filled('description') ? trim((string) $request->input('description')) : null,
+        ]);
+
         $validated = $request->validate([
-            'name' => 'required|string|max:100|unique:categories,name,' . $id,
-            'description' => 'nullable|string',
+            'name' => ['required', 'string', 'max:100', Rule::unique('categories', 'name')->ignore($category->id)],
+            'description' => 'nullable|string|max:1000',
             'parent_id' => 'nullable|exists:categories,id',
         ]);
 
         if (!empty($validated['parent_id']) && (int) $validated['parent_id'] === (int) $category->id) {
             return response()->json([
-                'message' => 'Category cannot be its own parent.'
+                'message' => 'Kategori tidak dapat menjadi induk bagi dirinya sendiri.',
             ], 422);
         }
 
-        $category->update($validated);
+        return DB::transaction(function () use ($category, $validated) {
+            $oldName = $category->name;
+            $category->update($validated);
 
-        return response()->json($category);
+            if ($oldName !== $category->name) {
+                DB::table('products')->where('category', $oldName)->update(['category' => $category->name]);
+                if (Schema::hasTable('public_products') && Schema::hasColumn('public_products', 'category')) {
+                    DB::table('public_products')->where('category', $oldName)->update(['category' => $category->name]);
+                }
+            }
+
+            return response()->json($category->load('subCategories'));
+        });
     }
 
     public function destroy($id)
     {
-        $category = Category::findOrFail($id);
+        $category = Category::with('subCategories')->findOrFail($id);
 
-        // Prevent deletion if category has children
-        if ($category->children()->exists()) {
-            return response()->json([
-                'message' => 'Cannot delete category that has child categories. Reassign or delete child categories first.'
-            ], 422);
-        }
+        DB::transaction(function () use ($category) {
+            $subIds = $category->subCategories->pluck('id')->all();
 
-        // Check if category is used by products (legacy VARCHAR field)
-        $legacyCount = DB::table('products')
-            ->where('category', $category->name)
-            ->count();
+            // Collect affected products before detaching pivot rows so legacy VARCHAR fields stay consistent
+            $affectedProductIds = Schema::hasTable('product_category')
+                ? DB::table('product_category')
+                    ->where('category_id', $category->id)
+                    ->when(!empty($subIds), fn ($q) => $q->orWhereIn('sub_category_id', $subIds))
+                    ->pluck('product_id')
+                    ->unique()
+                    ->all()
+                : [];
 
-        // Check if category is used via pivot table
-        $pivotCount = DB::table('product_category')
-            ->where('category_id', $category->id)
-            ->count();
+            if (Schema::hasTable('product_category')) {
+                DB::table('product_category')
+                    ->where('category_id', $category->id)
+                    ->when(!empty($subIds), fn ($q) => $q->orWhereIn('sub_category_id', $subIds))
+                    ->delete();
+            }
 
-        // Check if category is used by public products via pivot
-        $publicPivotCount = DB::table('public_product_category')
-            ->where('category_id', $category->id)
-            ->count();
+            DB::table('products')
+                ->where('category', $category->name)
+                ->update(['category' => null, 'sub_category' => null]);
 
-        $productsCount = $legacyCount + $pivotCount + $publicPivotCount;
+            if (!empty($affectedProductIds)) {
+                foreach (Product::withTrashed()->whereIn('id', $affectedProductIds)->get() as $product) {
+                    $firstPivot = Schema::hasTable('product_category')
+                        ? $product->productCategories()->with(['category', 'subCategory'])->first()
+                        : null;
+                    $product->category = $firstPivot?->category?->name;
+                    $product->sub_category = $firstPivot?->subCategory?->name;
+                    $product->saveQuietly();
+                }
+            }
 
-        if ($productsCount > 0) {
-            return response()->json([
-                'message' => "Cannot delete category. It is used by {$productsCount} product(s). Please reassign products first.",
-                'products_count' => $productsCount
-            ], 422);
-        }
+            if (Schema::hasTable('public_product_category')) {
+                $affectedPublicIds = DB::table('public_product_category')
+                    ->where('category_id', $category->id)
+                    ->when(!empty($subIds), fn ($q) => $q->orWhereIn('sub_category_id', $subIds))
+                    ->pluck('public_product_id')
+                    ->unique()
+                    ->all();
 
-        // Also delete subcategories
-        $category->subCategories()->delete();
+                DB::table('public_product_category')
+                    ->where('category_id', $category->id)
+                    ->when(!empty($subIds), fn ($q) => $q->orWhereIn('sub_category_id', $subIds))
+                    ->delete();
 
-        $category->delete();
+                if (Schema::hasTable('public_products')) {
+                    DB::table('public_products')
+                        ->where('category', $category->name)
+                        ->update(['category' => null, 'sub_category' => null]);
 
-        return response()->json(['message' => 'Category deleted successfully']);
+                    if (!empty($affectedPublicIds)) {
+                        foreach (PublicProduct::withTrashed()->whereIn('id', $affectedPublicIds)->get() as $pubProduct) {
+                            $firstPivot = $pubProduct->productCategories()->with(['category', 'subCategory'])->first();
+                            $pubProduct->category = $firstPivot?->category?->name;
+                            $pubProduct->sub_category = $firstPivot?->subCategory?->name;
+                            $pubProduct->saveQuietly();
+                        }
+                    }
+                }
+            }
+
+            // Promote any child categories rather than blocking deletion
+            if (Schema::hasColumn('categories', 'parent_id')) {
+                Category::where('parent_id', $category->id)->update(['parent_id' => $category->parent_id]);
+            }
+
+            $category->subCategories()->delete();
+            $category->delete();
+        });
+
+        return response()->json(['message' => 'Kategori berhasil dihapus.']);
     }
 }

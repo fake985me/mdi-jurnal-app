@@ -32,6 +32,7 @@ class ProjectTask extends Model
 
     const STATUS_TODO = 'todo';
     const STATUS_IN_PROGRESS = 'in_progress';
+    const STATUS_IN_REVIEW = 'in_review';
     const STATUS_COMPLETED = 'completed';
     const STATUS_CANCELLED = 'cancelled';
 

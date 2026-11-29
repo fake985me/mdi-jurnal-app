@@ -115,6 +115,8 @@
         "mainNavigation": "MAIN NAVIGATION",
         "home": "Home",
         "dashboard": "Dashboard",
+        "calendar": "Schedule Calendar",
+        "kanban": "Kanban Board",
         "products": "PRODUCTS",
         "productList": "Products",
         "categories": "Categories",
@@ -161,6 +163,8 @@
         "DeliveryGroup": "Combined Shipment",
         "ProjectInstallation": "Installation Budget & Progress",
         "Dashboard": "Dashboard",
+        "Calendar": "Schedule Calendar",
+        "Kanban": "Kanban Board",
         "Products": "Product Management",
         "Categories": "Category Management",
         "Stock": "Stock Management",
@@ -2733,5 +2737,25 @@
     "authNavigation": {
         "failed": "The next page could not load. Reload the page, then try again.",
         "reload": "Reload page"
+    },
+    "categoriesPage": {
+        "searchPlaceholder": "Search category, subcategory, or product...",
+        "expandAll": "Expand All",
+        "collapseAll": "Collapse All",
+        "newCategory": "New Category",
+        "inlineHint": "Fill and save directly without pop-ups",
+        "noSearchMatch": "No categories or subcategories match your search.",
+        "addSub": "Subcategory",
+        "addFirstSub": "Add first subcategory",
+        "editBtn": "Edit",
+        "confirmDeleteCategory": "Delete category \"{name}\"?",
+        "confirmDeleteSub": "Delete subcategory \"{name}\"?",
+        "productsSafeHint": "{count} products remain safe",
+        "categorySaved": "Category added.",
+        "categoryUpdated": "Category updated.",
+        "categoryDeleted": "Category deleted.",
+        "subcategorySaved": "Subcategory added.",
+        "subcategoryUpdated": "Subcategory updated.",
+        "subcategoryDeleted": "Subcategory deleted."
     }
 }

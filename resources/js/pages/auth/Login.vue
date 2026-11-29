@@ -1,135 +1,200 @@
 <template>
-
-  <div class="min-h-dvh w-full overflow-hidden relative bg-linear-to-br from-slate-800 via-sky-900 to-gray-500 flex items-center justify-center p-4 sm:p-6">
-    <!-- Animated Background -->
-    <div class="absolute inset-0 overflow-hidden opacity-20 pointer-events-none">
-      <div class="absolute top-1/4 left-1/4 w-64 sm:w-96 h-64 sm:h-96 bg-cyan-500 rounded-full filter blur-3xl animate-pulse"></div>
-      <div class="absolute bottom-1/4 right-1/4 w-64 sm:w-96 h-64 sm:h-96 bg-pink-500 rounded-full filter blur-3xl animate-pulse" style="animation-delay: 2s;"></div>
+  <div class="relative flex min-h-dvh w-full flex-col justify-between overflow-hidden bg-background text-foreground">
+    <!-- Subtle DropX radial accent -->
+    <div class="pointer-events-none absolute inset-0 overflow-hidden">
+      <div class="absolute -top-24 left-1/2 h-80 w-[34rem] -translate-x-1/2 rounded-full bg-primary/10 blur-3xl" />
     </div>
 
-    <!-- Login Card -->
-    <div class="relative z-10 w-full max-w-md">
-      <!-- Logo & Title -->
-      <div class="text-center mb-5 sm:mb-7 animate-fade-in">
-        <div class="inline-flex items-center justify-center w-16 h-16 sm:w-20 sm:h-20 bg-white rounded-2xl mb-3 shadow-2xl">
-          <svg xmlns="http://www.w3.org/2000/svg" fill="none" aria-hidden="true" class="mb-2 w-12 h-12 sm:w-16 sm:h-16"
-            viewBox="0 0 2 2">
-            <path fill="#3636e0"
-              d="M.892 1.548H.678v-.296q0-.034-.008-.047t-.027-.013q-.036 0-.036.061v.296H.394v-.296q0-.034-.008-.047t-.027-.014q-.036 0-.036.061v.296H.11V1.21q0-.092.064-.157T.331.988q.095 0 .17.077Q.585.988.669.988q.107 0 .172.075.051.058.051.17zM1.374.8h.214v.458q0 .126-.069.205-.04.046-.1.073t-.125.027q-.128 0-.215-.083t-.088-.202q0-.116.087-.201t.206-.085l.057.003v.227q-.026-.02-.053-.02-.033 0-.057.023t-.024.056q0 .032.024.055t.059.023q.082 0 .082-.11zm.578.199v.549h-.214V.999zM1.926.786q-.032-.03-.075-.03t-.075.03-.032.07q0 .014.003.026l.006.016q.007.016.021.028.03.028.077.028c.047 0 .057-.009.077-.028q.014-.013.021-.029l.002-.005q.006-.017.006-.037 0-.04-.032-.07m.065.016Q1.973.754 1.928.729T1.834.717q-.046.011-.068.048L1.763.77l-.001.002q.02-.036.066-.045.048-.01.092.014t.064.069q.017.042.001.077.021-.04.004-.087m.043-.02Q2.011.722 1.955.692c-.056-.03-.076-.025-.116-.015q-.056.014-.083.058l-.004.006-.001.002Q1.775.7 1.832.689q.058-.012.114.018t.078.085q.021.051.002.094.025-.049.004-.106" />
-          </svg>
-        </div>
-        <h1 class="text-2xl sm:text-4xl font-bold text-white mb-1.5">{{ $t('login.title') }}</h1>
-        <p class="text-sm sm:text-base text-gray-300">{{ $t('login.subtitle') }}</p>
+    <!-- Top Right Controls: Language + Theme Toggle -->
+    <div class="relative z-10 flex items-center justify-between px-4 pt-4 sm:px-6">
+      <router-link
+        to="/"
+        class="inline-flex items-center gap-1.5 rounded-lg border border-border/80 bg-card px-3 py-1.5 text-xs font-medium text-muted-foreground shadow-card transition-colors hover:border-primary/30 hover:text-foreground"
+      >
+        <ArrowLeftIcon class="h-3.5 w-3.5" />
+        <span>{{ $t('common.backToHome') }}</span>
+      </router-link>
+
+      <div class="flex items-center gap-2">
+        <LanguageSwitcher />
+        <button
+          type="button"
+          class="flex h-9 w-9 items-center justify-center rounded-lg border border-border/80 bg-card text-muted-foreground shadow-card transition-colors hover:border-primary/30 hover:text-primary"
+          aria-label="Toggle theme"
+          @click="themeStore.toggleTheme()"
+        >
+          <SunIcon v-if="themeStore.isDark" class="h-4 w-4 text-amber-400" />
+          <MoonIcon v-else class="h-4 w-4" />
+        </button>
       </div>
+    </div>
 
-      <!-- Login Form -->
-      <div class="bg-white/10 backdrop-blur-xl rounded-2xl shadow-2xl p-5 sm:p-8 border border-white/20">
-        <form @submit.prevent="handleLogin" class="space-y-6">
+    <!-- Centered DropX Card Login -->
+    <div class="relative z-10 flex flex-1 items-center justify-center p-4 sm:p-6">
+      <div class="w-full max-w-md rounded-xl border border-border bg-card p-6 sm:p-8 shadow-dropdown animate-fade-in-up">
+        <!-- Brand & Heading -->
+        <div class="mb-6 flex flex-col items-center text-center">
+          <MdiBrand size="lg" subtitle="Enterprise Resource & Journal System" class="mb-4" />
+          <h1 class="text-xl sm:text-2xl font-semibold tracking-tight text-foreground">
+            {{ $t('login.title') }}
+          </h1>
+          <p class="mt-1 text-sm text-muted-foreground">
+            {{ $t('login.subtitle') }}
+          </p>
+        </div>
+
+        <!-- Form -->
+        <form @submit.prevent="handleLogin" class="space-y-4">
           <div>
-            <label class="block text-sm font-medium text-white mb-2">{{ $t('login.emailLabel') }}</label>
-            <input
-              v-model="email"
-              type="email"
-              required
-              class="w-full px-4 py-3 bg-white/20 backdrop-blur-sm border border-white/30 rounded-lg text-white placeholder-gray-300 focus:ring-2 focus:ring-cyan-500 focus:border-cyan-500 transition-all"
-              :placeholder="$t('login.emailPlaceholder')"
-            />
+            <label for="login-email" class="mb-1.5 block text-xs font-medium text-foreground">
+              {{ $t('login.emailLabel') }}
+            </label>
+            <div class="relative">
+              <EnvelopeIcon class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+              <input
+                id="login-email"
+                v-model="email"
+                type="email"
+                required
+                autocomplete="email"
+                class="h-10 w-full rounded-lg border border-input bg-background pl-9 pr-3.5 text-sm text-foreground placeholder:text-muted-foreground transition-colors focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring/20"
+                :placeholder="$t('login.emailPlaceholder')"
+              />
+            </div>
           </div>
 
           <div>
-            <label class="block text-sm font-medium text-white mb-2">{{ $t('login.passwordLabel') }}</label>
-            <input
-              v-model="password"
-              type="password"
-              required
-              class="w-full px-4 py-3 bg-white/20 backdrop-blur-sm border border-white/30 rounded-lg text-white placeholder-gray-300 focus:ring-2 focus:ring-cyan-500 focus:border-cyan-500 transition-all"
-              :placeholder="$t('login.passwordPlaceholder')"
-            />
+            <label for="login-password" class="mb-1.5 block text-xs font-medium text-foreground">
+              {{ $t('login.passwordLabel') }}
+            </label>
+            <div class="relative">
+              <LockClosedIcon class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+              <input
+                id="login-password"
+                v-model="password"
+                :type="showPassword ? 'text' : 'password'"
+                required
+                autocomplete="current-password"
+                class="h-10 w-full rounded-lg border border-input bg-background pl-9 pr-10 text-sm text-foreground placeholder:text-muted-foreground transition-colors focus:border-primary focus:outline-none focus:ring-2 focus:ring-ring/20"
+                :placeholder="$t('login.passwordPlaceholder')"
+              />
+              <button
+                type="button"
+                class="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-md p-1 text-muted-foreground hover:text-foreground"
+                :aria-label="showPassword ? 'Hide password' : 'Show password'"
+                @click="showPassword = !showPassword"
+              >
+                <EyeSlashIcon v-if="showPassword" class="h-4 w-4" />
+                <EyeIcon v-else class="h-4 w-4" />
+              </button>
+            </div>
           </div>
 
-          <div v-if="error" class="bg-red-500/20 backdrop-blur-sm border border-red-500/30 text-red-200 p-4 rounded-lg text-sm">
+          <!-- Error Banner -->
+          <div
+            v-if="error"
+            class="rounded-lg border border-destructive/30 bg-destructive/10 px-3.5 py-2.5 text-xs text-destructive"
+          >
             {{ $ui(error) }}
-            <button v-if="pageLoadFailed" type="button" @click="reloadPage" class="block mt-2 font-semibold underline">{{ $t('authNavigation.reload') }}</button>
+            <button
+              v-if="pageLoadFailed"
+              type="button"
+              @click="reloadPage"
+              class="mt-1.5 block font-semibold underline"
+            >
+              {{ $t('authNavigation.reload') }}
+            </button>
           </div>
 
           <button
             type="submit"
             :disabled="loading"
-            class="w-full py-3 bg-linear-to-r from-cyan-500 to-blue-600 text-white font-semibold rounded-lg hover:from-cyan-600 hover:to-blue-700 transition-all duration-300 shadow-lg hover:shadow-cyan-500/50 disabled:opacity-50"
+            class="inline-flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground shadow-xs transition-colors hover:bg-primary-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
           >
-            {{ loading ? $t('login.signingIn') : $t('login.signIn') }}
+            <span
+              v-if="loading"
+              class="h-4 w-4 animate-spin rounded-full border-2 border-white/30 border-t-white"
+            />
+            <span>{{ loading ? $t('login.signingIn') : $t('login.signIn') }}</span>
           </button>
         </form>
-
       </div>
+    </div>
 
-      <!-- Back to Home -->
-      <div class="text-center mt-6">
-        <router-link to="/" class="text-gray-300 hover:text-white transition-colors">
-          {{ $t('common.backToHome') }}
-        </router-link>
-      </div>
+    <!-- Bottom Credit -->
+    <div class="relative z-10 px-6 pb-5 text-center text-xs text-muted-foreground">
+      &copy; {{ new Date().getFullYear() }} MDI Jurnal ERP &bull; UI inspired by
+      <a
+        href="https://datadropx.net"
+        target="_blank"
+        rel="noopener noreferrer"
+        class="font-semibold text-primary hover:underline"
+      >
+        DataDropX
+      </a>
     </div>
   </div>
 </template>
 
 <script setup>
-import { uiText } from '../../utils/uiText';
-import { isPageLoadError } from '../../utils/pageLoadError';
+import { ref, onMounted } from 'vue'
+import { useRouter } from 'vue-router'
+import {
+  ArrowLeftIcon,
+  EnvelopeIcon,
+  LockClosedIcon,
+  EyeIcon,
+  EyeSlashIcon,
+  SunIcon,
+  MoonIcon,
+} from '@heroicons/vue/24/outline'
 
-import { ref } from 'vue';
-import { useRouter } from 'vue-router';
-import { useAuthStore } from '../../stores/auth';
+import { uiText } from '../../utils/uiText'
+import { isPageLoadError } from '../../utils/pageLoadError'
+import { useAuthStore } from '../../stores/auth'
+import { useThemeStore } from '../../stores/theme'
+import MdiBrand from '../../components/ui/MdiBrand.vue'
+import LanguageSwitcher from '../../components/LanguageSwitcher.vue'
 
-const router = useRouter();
-const authStore = useAuthStore();
+const router = useRouter()
+const authStore = useAuthStore()
+const themeStore = useThemeStore()
 
-const email = ref('');
-const password = ref('');
-const loading = ref(false);
-const error = ref('');
-const pageLoadFailed = ref(false);
-const reloadPage = () => window.location.reload();
+const email = ref('')
+const password = ref('')
+const showPassword = ref(false)
+const loading = ref(false)
+const error = ref('')
+const pageLoadFailed = ref(false)
+const reloadPage = () => window.location.reload()
+
+onMounted(() => {
+  themeStore.init()
+})
 
 const handleLogin = async () => {
-  loading.value = true;
-  error.value = '';
-  pageLoadFailed.value = false;
+  loading.value = true
+  error.value = ''
+  pageLoadFailed.value = false
 
   try {
     const response = await authStore.login({
       email: email.value,
       password: password.value,
-    });
-    
-    // Check if 2FA is required
+    })
+
     if (response.requires_2fa) {
-      await router.push('/verify-2fa');
+      await router.push('/verify-2fa')
     } else {
-      await router.push('/dashboard');
+      await router.push('/dashboard')
     }
   } catch (err) {
-    pageLoadFailed.value = isPageLoadError(err);
-    error.value = pageLoadFailed.value ? uiText("authNavigation.failed") : err.response?.data?.message || uiText("Gagal masuk. Periksa email dan kata sandi Anda.");
+    pageLoadFailed.value = isPageLoadError(err)
+    error.value = pageLoadFailed.value
+      ? uiText('authNavigation.failed')
+      : err.response?.data?.message || uiText('Gagal masuk. Periksa email dan kata sandi Anda.')
   } finally {
-    loading.value = false;
+    loading.value = false
   }
-};
+}
 </script>
-
-<style scoped>
-@keyframes fadeIn {
-  from {
-    opacity: 0;
-    transform: translateY(-20px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-.animate-fade-in {
-  animation: fadeIn 0.8s ease-out;
-}
-</style>

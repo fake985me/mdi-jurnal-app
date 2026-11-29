@@ -53,7 +53,7 @@ class ProjectTaskController extends Controller
         $validated = $request->validate([
             'title' => 'required|string|max:255',
             'description' => 'nullable|string',
-            'status' => 'in:todo,in_progress,completed,cancelled',
+            'status' => 'in:todo,in_progress,in_review,completed,cancelled',
             'priority' => 'in:low,medium,high,urgent',
             'due_date' => 'nullable|date',
             'assigned_to' => 'nullable|exists:users,id',
@@ -79,7 +79,7 @@ class ProjectTaskController extends Controller
         $validated = $request->validate([
             'title' => 'required|string|max:255',
             'description' => 'nullable|string',
-            'status' => 'in:todo,in_progress,completed,cancelled',
+            'status' => 'in:todo,in_progress,in_review,completed,cancelled',
             'priority' => 'in:low,medium,high,urgent',
             'due_date' => 'nullable|date',
             'assigned_to' => 'nullable|exists:users,id',
@@ -120,7 +120,7 @@ class ProjectTaskController extends Controller
     public function updateStatus(Request $request, ProjectTask $task)
     {
         $validated = $request->validate([
-            'status' => 'required|in:todo,in_progress,completed,cancelled',
+            'status' => 'required|in:todo,in_progress,in_review,completed,cancelled',
         ]);
 
         if ($validated['status'] === ProjectTask::STATUS_COMPLETED) {
