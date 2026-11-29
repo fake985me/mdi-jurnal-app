@@ -3,16 +3,16 @@
     :class="[
       'flex flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground transition-all duration-200 select-none',
       mobile
-        ? 'h-dvh w-[264px] max-w-[85vw] shadow-modal'
+        ? 'h-dvh w-66 max-w-[85vw] shadow-modal'
         : collapsed
-          ? 'h-dvh w-[64px]'
-          : 'h-dvh w-[252px]'
+          ? 'h-dvh w-16'
+          : 'h-dvh w-63'
     ]"
   >
     <!-- Brand Header (68px height matching DropX Admin) -->
     <div
       :class="[
-        'flex h-[68px] shrink-0 items-center border-b border-sidebar-border',
+        'flex h-17 shrink-0 items-center border-b border-sidebar-border',
         collapsed && !mobile ? 'justify-center px-2' : 'justify-between px-4'
       ]"
     >
@@ -56,7 +56,7 @@
               :aria-label="collapsed && !mobile ? item.name : undefined"
               :aria-current="isRouteActive(item) ? 'page' : undefined"
               :class="[
-                'group flex w-full items-center gap-3 rounded-lg px-3 py-[7px] text-[13px] font-medium transition-colors duration-150',
+                'group flex w-full items-center gap-3 rounded-lg px-3 py-1.75 text-[13px] font-medium transition-colors duration-150',
                 isRouteActive(item)
                   ? 'bg-primary/10 text-primary font-semibold dark:bg-primary/18'
                   : 'text-sidebar-foreground hover:bg-sidebar-accent hover:text-foreground',
@@ -67,7 +67,7 @@
               <component
                 :is="item.icon"
                 :class="[
-                  'h-[17px] w-[17px] shrink-0 transition-colors',
+                  'h-4.25 w-4.25 shrink-0 transition-colors',
                   isRouteActive(item) ? 'text-primary' : 'text-muted-foreground group-hover:text-foreground'
                 ]"
               />

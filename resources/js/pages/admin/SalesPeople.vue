@@ -1,14 +1,14 @@
 <template>
-  <div class="space-y-6">
+  <div class="space-y-6" :class="{ 'form-page': formPage }">
     <!-- Header -->
     <div class="flex flex-wrap justify-between items-center gap-3">
       <div>
-        <h2 class="text-2xl font-bold bg-gradient-to-r from-indigo-600 to-blue-600 bg-clip-text text-transparent">{{ $t('ui.salesTeamManagement') }}</h2>
+        <h2 class="text-2xl font-bold bg-linear-to-r from-indigo-600 to-blue-600 bg-clip-text text-transparent">{{ $t('ui.salesTeamManagement') }}</h2>
         <p class="text-sm text-gray-600 mt-1">{{ $t('ui.manageSalesPeopleAndCommissionRates') }}</p>
       </div>
       <button
-        @click="showModal = true; resetForm()"
-        class="px-6 py-3 bg-gradient-to-r from-indigo-600 to-indigo-700 text-white rounded-lg hover:from-indigo-700 hover:to-indigo-800 transition-all duration-200 shadow-md hover:shadow-lg font-medium"
+        @click="openFormPage()"
+        class="px-6 py-3 bg-linear-to-r from-indigo-600 to-indigo-700 text-white rounded-lg hover:from-indigo-700 hover:to-indigo-800 transition-all duration-200 shadow-md hover:shadow-lg font-medium"
       >
         {{ $t('ui.addSalesPerson') }}
       </button>
@@ -90,7 +90,7 @@
           <tr v-for="person in salesPeople" :key="person.id" class="hover:bg-gray-50">
             <td class="px-6 py-4">
               <div class="flex items-center">
-                <div class="w-10 h-10 bg-gradient-to-r from-indigo-500 to-blue-500 rounded-full flex items-center justify-center text-white font-bold">
+                <div class="w-10 h-10 bg-linear-to-r from-indigo-500 to-blue-500 rounded-full flex items-center justify-center text-white font-bold">
                   {{ person.name.charAt(0).toUpperCase() }}
                 </div>
                 <span class="ml-3 text-sm font-medium text-gray-900">{{ person.name }}</span>
@@ -116,9 +116,12 @@
     </div>
 
     <!-- Modal -->
-    <div v-if="showModal" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
-      <div class="bg-white rounded-xl p-6 w-full max-w-2xl">
-        <h3 class="text-2xl font-bold mb-6">{{ editingPerson ? $t('ui.editSalesStaff') : $t('ui.addNewSalesStaff') }}</h3>
+    <div v-if="showModal" class="tab-form" :class="formPage ? 'mx-auto py-4 sm:py-8' : 'fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4'" @click.self="closeFormPage">
+      <div class="bg-white rounded-xl p-5 sm:p-6 w-full overflow-y-auto shadow-md" :class="formPage ? '' : 'max-w-2xl max-h-[90dvh]'">
+        <div class="flex items-center justify-between mb-4">
+          <h3 class="text-xl font-bold text-gray-900">{{ editingPerson ? $t('ui.editSalesStaff') : $t('ui.addNewSalesStaff') }}</h3>
+          <button type="button" @click="closeFormPage" class="text-gray-400 hover:text-gray-600 text-3xl leading-none">&times;</button>
+        </div>
         
         <form @submit.prevent="savePerson" class="space-y-4">
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -150,7 +153,7 @@
           <div v-if="error" class="bg-red-50 text-red-600 p-3 rounded-lg text-sm">{{ $ui(error) }}</div>
 
           <div class="flex justify-end space-x-3 pt-4 border-t">
-            <button type="button" @click="showModal = false" class="btn-secondary">{{ $t('common.cancel') }}</button>
+            <button type="button" @click="closeFormPage" class="btn-secondary">{{ $t('common.cancel') }}</button>
             <button type="submit" :disabled="saving" class="btn-primary">{{ saving ? $t('sales.saving') : $t('common.save') }}</button>
           </div>
         </form>
@@ -162,8 +165,12 @@
 <script setup>
 import { uiText } from '../../utils/uiText';
 
-import { ref, onMounted, computed } from 'vue';
+import { ref, onMounted, onBeforeUnmount, computed } from 'vue';
+import { useRoute } from 'vue-router';
 import api from '../../services/api';
+
+const route = useRoute();
+const formPage = computed(() => route.query.create === '1' || Boolean(route.query.edit));
 
 const salesPeople = ref([]);
 const loading = ref(true);
@@ -192,11 +199,41 @@ const loadSalesPeople = async () => {
   loading.value = true;
   try {
     const response = await api.get('/sales-people');
-    salesPeople.value = response.data;
+    salesPeople.value = Array.isArray(response.data) ? response.data : (response.data?.data || []);
   } catch (err) {
     console.error(err);
   } finally {
     loading.value = false;
+  }
+};
+
+const openFormPage = (personId = null) => {
+  const target = personId
+    ? `/dashboard/sales-people?edit=${encodeURIComponent(personId)}`
+    : '/dashboard/sales-people?create=1';
+  window.open(target, '_blank');
+};
+
+const closeFormPage = () => {
+  if (window.opener) {
+    window.close();
+    window.setTimeout(() => {
+      if (!window.closed) window.location.replace('/dashboard/sales-people');
+    }, 150);
+    return;
+  }
+  window.location.replace('/dashboard/sales-people');
+};
+
+const notifyListUpdated = () => {
+  if (window.opener) {
+    window.opener.postMessage({ type: 'admin-data-saved', resource: 'sales-people' }, window.location.origin);
+  }
+};
+
+const onListUpdated = (event) => {
+  if (event.origin === window.location.origin && event.data?.type === 'admin-data-saved' && event.data.resource === 'sales-people') {
+    loadSalesPeople();
   }
 };
 
@@ -213,6 +250,10 @@ const resetForm = () => {
 };
 
 const editPerson = (person) => {
+  if (!formPage.value) {
+    openFormPage(person.id);
+    return;
+  }
   editingPerson.value = person;
   form.value = {
     name: person.name,
@@ -234,6 +275,11 @@ const savePerson = async () => {
     } else {
       await api.post('/sales-people', form.value);
     }
+    if (formPage.value) {
+      notifyListUpdated();
+      closeFormPage();
+      return;
+    }
     showModal.value = false;
     loadSalesPeople();
   } catch (err) {
@@ -254,6 +300,34 @@ const deletePerson = async (id) => {
 };
 
 onMounted(() => {
-  loadSalesPeople();
+  window.addEventListener('message', onListUpdated);
+  if (!formPage.value) {
+    loadSalesPeople();
+    return;
+  }
+
+  const editId = Array.isArray(route.query.edit) ? route.query.edit[0] : route.query.edit;
+  if (!editId) {
+    resetForm();
+    showModal.value = true;
+    return;
+  }
+
+  api.get(`/sales-people/${encodeURIComponent(editId)}`).then(({ data }) => {
+    editPerson(data);
+  }).catch((err) => {
+    console.error('Gagal memuat staf penjualan:', err);
+    error.value = err.response?.data?.message || uiText('Gagal memuat staf penjualan');
+    showModal.value = true;
+  });
 });
+
+onBeforeUnmount(() => window.removeEventListener('message', onListUpdated));
 </script>
+
+<style scoped>
+.form-page > :not(.tab-form) {
+  display: none !important;
+}
+</style>
+

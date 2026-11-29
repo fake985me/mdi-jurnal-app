@@ -218,7 +218,7 @@
           </router-link>
         </div>
 
-        <div class="flex-1 divide-y divide-border/70 p-4 space-y-3 overflow-y-auto max-h-[380px]">
+        <div class="flex-1 divide-y divide-border/70 p-4 space-y-3 overflow-y-auto max-h-95">
           <!-- Active Projects Progress -->
           <div v-if="recentProjects.length" class="space-y-3 pb-3">
             <div v-for="prj in recentProjects" :key="'prj-' + prj.id" class="space-y-1.5">
@@ -235,7 +235,7 @@
               </div>
               <div class="h-1.5 w-full overflow-hidden rounded-full bg-muted">
                 <div
-                  class="h-full rounded-full bg-gradient-to-r from-primary to-emerald-500 transition-all duration-500"
+                  class="h-full rounded-full bg-linear-to-r from-primary to-emerald-500 transition-all duration-500"
                   :style="{ width: `${Math.min(100, Math.max(4, Number(prj.overall_progress ?? prj.installation_progress ?? 0)))}%` }"
                 />
               </div>
@@ -310,7 +310,7 @@
         </div>
 
         <div class="overflow-x-auto min-w-0 flex-1">
-          <table class="data-table w-full min-w-[540px]">
+          <table class="data-table w-full min-w-135">
             <thead>
               <tr class="border-b border-border bg-muted/50 text-left">
                 <th class="px-5 py-3">{{ $t('dashboard.sku') }}</th>
@@ -422,7 +422,7 @@
           <select
             v-model="selectedCategory"
             @change="loadDashboardData"
-            class="h-8 rounded-lg border border-input bg-background px-2.5 text-xs text-foreground focus:border-primary focus:outline-none max-w-[180px]"
+            class="h-8 rounded-lg border border-input bg-background px-2.5 text-xs text-foreground focus:border-primary focus:outline-none max-w-45"
           >
             <option :value="null">{{ $t('ui.allCategories') }}</option>
             <option v-for="category in categories" :key="category.id" :value="category.id">
