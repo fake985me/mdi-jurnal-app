@@ -140,7 +140,7 @@ LANGKAH 8: Login Pertama & Kode OTP 2FA
     yaitu http://127.0.0.1:8000, agar cookie sesi dan CSRF sesuai).
 
 2. Login menggunakan kredensial SuperAdmin yang telah dipasang:
-     Email    : admin@perusahaan.com
+     Email    : admin@moimstonedasanindonesia.com
      Password : AdminMdiJurnal2026!Strong
 
 3. Ambil kode verifikasi OTP 2FA (6 digit):

@@ -21,7 +21,7 @@ class DeliveryGroupController extends Controller
     public function store(Request $request, DeliveryGroupService $service)
     {
         $data = $request->validate($this->fields() + ['request_keys' => 'required|array|min:2|max:50',
-            'request_keys.*' => ['required', 'string', 'distinct', 'regex:/^(sale|lending|rma|rmagroup|transfer|stock|material)-[1-9][0-9]*$/']]);
+            'request_keys.*' => ['required', 'string', 'distinct', 'regex:/^(sale|lending|rma|rmagroup|transfer|stock|material|installation)-[1-9][0-9]*$/']]);
         $group = $service->create($data, $request->user()->id);
         return response()->json($service->data($group->id), 201);
     }

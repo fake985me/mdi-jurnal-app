@@ -11,7 +11,7 @@ class ShipmentStatusPolicy
             'shipped' => ['shipped', 'in_transit', 'delivered', 'cancelled'],
             'in_transit' => ['in_transit', 'delivered', 'cancelled'],
             'delivered' => ['delivered'],
-            'cancelled' => preg_match('/^(material|stock|lending)-/', $key) ? ['cancelled', 'preparing'] : ['cancelled'],
+            'cancelled' => preg_match('/^(material|stock|lending|installation)-/', $key) ? ['cancelled', 'preparing'] : ['cancelled'],
             default => [$status],
         };
     }

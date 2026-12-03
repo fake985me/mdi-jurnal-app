@@ -27,6 +27,7 @@ class InstallationEntry extends Model
     public function user() { return $this->belongsTo(User::class); }
     public function voider() { return $this->belongsTo(User::class, 'voided_by'); }
     public function line() { return $this->belongsTo(InstallationBudgetLine::class, 'installation_budget_line_id'); }
+    public function project() { return $this->belongsTo(ProjectInvestment::class, 'project_investment_id'); }
 
     public function getFilesAttribute(): array
     {

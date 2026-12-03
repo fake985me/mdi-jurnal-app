@@ -98,6 +98,32 @@
         "reasonRequired": "Pilih minimal satu alasan klaim.",
         "evidenceRequired": "Unggah minimal satu foto atau video sebagai bukti."
     },
+    "projectBoq": {
+        "totalMismatch": "Total pada Excel ({source}) berbeda dari perhitungan Volume × (Material + Jasa). Impor memakai hasil perhitungan per item, bukan baris total Excel. Periksa volume dan harga sebelum menambahkan ke proyek.",
+        "upload": "Impor item dari Excel BoQ", "template": "Unduh template BoQ", "sheet": "Pilih sheet", "reading": "Membaca Excel...",
+        "hint": "Format: Item Material, Satuan, Volume, Harga Material dan Harga Jasa. Material masuk sebagai item manual; jasa menjadi baris jasa terpisah. Total = Volume × (Material + Jasa). Baris total tidak diimpor. Tinjau dahulu sebelum menambahkan ke form; produk dan stok tidak diubah oleh impor.",
+        "previewCount": "{rows} baris BoQ → {items} item", "apply": "Tambahkan ke item proyek", "total": "Total BoQ sebelum pajak", "success": "{count} item ditambahkan. Tinjau atau ubah item sebelum menyimpan proyek.",
+        "name": "Item Material", "unit": "Satuan", "quantity": "Volume", "material": "Harga material", "service": "Harga jasa",
+        "invalidFile": "Pilih Excel .xlsx atau .xls yang valid, maksimal 10 MB.", "invalidHeader": "Kolom BoQ tidak ditemukan atau tidak ada item. Gunakan format template.", "tooLarge": "Sheet terlalu besar. Maksimal 5.000 baris dan 200 kolom.", "tooManyItems": "Jumlah item proyek setelah impor tidak boleh melebihi 2.000.",
+        "invalidText": "Wajib diisi dan tidak boleh melebihi batas panjang.", "invalidQuantity": "Isi bilangan bulat 1–1.000.000.", "invalidPrice": "Isi harga 0–9.999.999.999,99 dengan maksimal 2 desimal. Rumus harus memiliki hasil tersimpan.", "rowError": "Baris {row}, {field}: {message}", "zeroPrice": "Ada item tanpa harga. Item tetap diimpor dengan nilai 0; periksa harganya sebelum menyimpan proyek."
+    },
+    "expenseEvidence": {
+        "destination": "Rekening bank tujuan", "bankName": "Nama bank tujuan", "accountNumber": "Nomor rekening tujuan", "accountName": "Nama pemilik rekening tujuan",
+        "transferHint": "Isi rekening penerima. Bukti transfer dapat diunggah bersama biaya atau ditambahkan setelah pembayaran disimpan.",
+        "upload": "Unggah bukti pembayaran / nota bertanda tangan", "saveEvidence": "Simpan bukti", "printCash": "Cetak nota pembayaran tunai",
+        "cashHint": "Setelah pembayaran tunai disimpan, cetak nota dari detail biaya, minta tanda tangan penerima, lalu unggah foto, scan, atau PDF nota sebagai bukti.",
+        "cashTitle": "NOTA PEMBAYARAN TUNAI", "number": "Nomor bukti", "paidTo": "Dibayarkan kepada", "paymentDate": "Tanggal pembayaran", "description": "Keterangan", "amount": "Jumlah sebelum pajak", "subtotal": "Subtotal", "tax": "Pajak", "total": "Total dibayar tunai", "notes": "Catatan", "preparedBy": "Dibayarkan oleh", "receivedBy": "Diterima oleh", "signatureHint": "Tanda tangani nota ini, lalu unggah foto atau hasil scan melalui detail biaya sebagai bukti pembayaran.", "printButton": "Cetak / Simpan PDF", "popup": "Izinkan jendela pop-up untuk mencetak nota."
+    },
+    "paymentPlan": {
+        "existingDp": "Invoice ini sudah memiliki DP. Catat pembayaran selanjutnya sebagai termin atau pelunasan, bukan DP baru.",
+        "openDp": "Buka DP yang tercatat",
+        "settle": "Pelunasan sisa tagihan",
+        "settleHint": "Pelunasan dicatat sebagai pembayaran terpisah sebesar sisa tagihan. DP dan termin yang sudah dibayar tetap tersimpan dalam riwayat pembayaran. Jadwal termin yang belum dibayar digantikan oleh pelunasan ini.",
+        "total": "Total tagihan", "paid": "Sudah dibayar", "remainingAfter": "Sisa setelah pembayaran",
+        "dpInput": "Isi uang muka sebagai", "nominal": "Nominal (Rp)", "percentage": "Persentase (%)",
+        "hint": "Isi persentase bebas (misalnya 30, 40 atau 50) atau nominal. Tagihan sisa otomatis diperbarui saat disimpan. Hanya pembayaran Paid yang mengurangi sisa tagihan.",
+        "loadError": "Gagal memuat detail pembayaran. Silakan coba kembali."
+    },
     "common": {
         "logout": "Keluar",
         "login": "Masuk",
@@ -106,6 +132,8 @@
         "delete": "Hapus",
         "edit": "Ubah",
         "add": "Tambah",
+        "create": "Buat",
+        "view": "Lihat",
         "search": "Cari",
         "loading": "Memuat...",
         "noData": "Tidak ada data",
@@ -190,6 +218,7 @@
         "SalesPeople": "Tim Penjualan",
         "ProjectPlanning": "Perencanaan Proyek",
         "Accounting": "Akuntansi",
+        "AccountingTransactions": "Transaksi Akuntansi",
         "AccountingTransactionDetail": "Detail Transaksi",
         "BankAccounts": "Rekening Bank",
         "TaxRates": "Manajemen Tarif Pajak",

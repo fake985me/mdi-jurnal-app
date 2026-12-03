@@ -1,14 +1,13 @@
 <template>
-  <div class="space-y-6">
+  <div class="space-y-6" :class="{ 'form-page': formPage }">
     <!-- Header -->
     <div class="flex flex-wrap justify-between items-center gap-3">
       <div>
-        <h2 class="text-2xl font-bold bg-gradient-to-r from-orange-600 to-red-600 bg-clip-text text-transparent">{{ $t('pageTitles.Lendings') }}</h2>
+        <h2 class="text-2xl font-bold bg-linear-to-r from-orange-600 to-red-600 bg-clip-text text-transparent">{{ $t('pageTitles.Lendings') }}</h2>
         <p class="text-sm text-gray-600 mt-1">{{ $t('ui.trackBorrowedItemsAndReturns') }}</p>
       </div>
-      <button
-        @click="showModal = true; resetForm()"
-        class="px-6 py-3 bg-gradient-to-r from-orange-600 to-orange-700 text-white rounded-lg hover:from-orange-700 hover:to-orange-800 transition-all duration-200 shadow-md hover:shadow-lg font-medium"
+      <button type="button" @click="openFormPage()"
+        class="px-6 py-3 bg-linear-to-r from-orange-600 to-orange-700 text-white rounded-lg hover:from-orange-700 hover:to-orange-800 transition-all duration-200 shadow-md hover:shadow-lg font-medium"
       >
         {{ $t('ui.newLending') }}
       </button>
@@ -82,8 +81,8 @@
     </div>
 
     <!-- Create Modal -->
-    <div v-if="showModal" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
-      <div class="bg-white rounded-xl p-6 w-full max-w-2xl">
+    <div v-if="showModal" class="tab-form" :class="formPage ? 'mx-auto py-4 sm:py-8' : 'fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4'" @click.self="closeFormPage">
+      <div class="bg-white rounded-xl p-5 sm:p-6 w-full overflow-y-auto shadow-md" :class="formPage ? '' : 'max-w-2xl max-h-[90dvh]'">
         <h3 class="text-2xl font-bold mb-6">{{ $t('ui.newLending2') }}</h3>
         
         <form @submit.prevent="saveLending" class="space-y-4">
@@ -130,7 +129,7 @@
           <div v-if="error" class="bg-red-50 text-red-600 p-3 rounded-lg text-sm">{{ $ui(error) }}</div>
 
           <div class="flex justify-end space-x-3 pt-4 border-t">
-            <button type="button" @click="showModal = false" class="btn-secondary">{{ $t('common.cancel') }}</button>
+            <button type="button" @click="closeFormPage" class="btn-secondary">{{ $t('common.cancel') }}</button>
             <button type="submit" :disabled="saving" class="btn-primary">{{ saving ? $t('sales.saving') : $t('ui.createLending') }}</button>
           </div>
         </form>
@@ -179,8 +178,12 @@
 <script setup>
 import { uiText } from '../../utils/uiText';
 
-import { ref, onMounted } from 'vue';
+import { computed, ref, onMounted, onBeforeUnmount } from 'vue';
+import { useRoute } from 'vue-router';
 import api from '../../services/api';
+
+const route = useRoute();
+const formPage = computed(() => ['1', 'true'].includes(route.query.create));
 
 const lendings = ref({ data: [] });
 const products = ref([]);
@@ -214,6 +217,7 @@ const returnForm = ref({
 const formatDate = (date) => new Date(date).toLocaleDateString();
 
 const loadLendings = async (page = 1) => {
+  if (typeof page !== 'number') page = 1;
   loading.value = true;
   try {
     const response = await api.get('/lendings', { params: { page, ...filters.value } });
@@ -252,6 +256,32 @@ const loadProducts = async () => {
   }
 };
 
+const openFormPage = () => {
+  window.open('/dashboard/lendings?create=1', '_blank');
+};
+
+const onListUpdated = (event) => {
+  if (event.origin === window.location.origin && event.data?.type === 'admin-data-saved' && event.data.resource === 'lendings') {
+    loadLendings();
+    loadProducts();
+  }
+};
+const closeFormPage = () => {
+    if (!formPage.value) {
+        showModal.value = false;
+        return;
+    }
+    if (window.opener) {
+        window.close();
+        window.setTimeout(() => {
+            if (!window.closed) window.location.replace('/dashboard/lendings');
+        }, 100);
+        return;
+    }
+    window.location.replace('/dashboard/lendings');
+};
+
+
 const resetForm = () => {
   form.value = {
     lending_code: 'LND-' + Date.now(),
@@ -272,6 +302,13 @@ const saveLending = async () => {
   
   try {
     await api.post('/lendings', form.value);
+    if (formPage.value) {
+      if (window.opener) {
+        window.opener.postMessage({ type: 'admin-data-saved', resource: 'lendings' }, window.location.origin);
+      }
+      closeFormPage();
+      return;
+    }
     showModal.value = false;
     loadLendings();
   } catch (err) {
@@ -313,7 +350,21 @@ const deleteLending = async (id) => {
 };
 
 onMounted(() => {
-  loadLendings();
+  window.addEventListener('message', onListUpdated);
   loadProducts();
+  if (formPage.value) {
+    resetForm();
+    showModal.value = true;
+    return;
+  }
+  loadLendings();
 });
+
+onBeforeUnmount(() => window.removeEventListener('message', onListUpdated));
 </script>
+
+<style scoped>
+.form-page > :not(.tab-form) {
+  display: none !important;
+}
+</style>

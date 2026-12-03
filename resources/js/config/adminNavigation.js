@@ -126,13 +126,13 @@ export function buildAdminNavigation(t) {
           roles: ['admin', 'staff'],
           keywords: 'projects proyek investasi instalasi rab',
         },
-        {
-          name: safeT('nav.msaProject', 'Proyek MSA'),
-          to: '/dashboard/msa-projects',
-          icon: WrenchScrewdriverIcon,
-          roles: ['admin', 'staff'],
-          keywords: 'msa maintenance service kontrak',
-        },
+        // {
+        //   name: safeT('nav.msaProject', 'Proyek MSA'),
+        //   to: '/dashboard/msa-projects',
+        //   icon: WrenchScrewdriverIcon,
+        //   roles: ['admin', 'staff'],
+        //   keywords: 'msa maintenance service kontrak',
+        // },
         {
           name: safeT('nav.deliveries', 'Pengiriman'),
           to: '/dashboard/deliveries',
@@ -152,13 +152,13 @@ export function buildAdminNavigation(t) {
           roles: ['admin', 'staff'],
           keywords: 'products katalog barang sku',
         },
-        {
-          name: safeT('pageTitles.Categories', 'Kategori & Subkategori'),
-          to: '/dashboard/categories',
-          icon: TagIcon,
-          roles: ['admin', 'staff'],
-          keywords: 'categories subcategories kategori subkategori',
-        },
+        // {
+        //   name: safeT('pageTitles.Categories', 'Kategori & Subkategori'),
+        //   to: '/dashboard/categories',
+        //   icon: TagIcon,
+        //   roles: ['admin', 'staff'],
+        //   keywords: 'categories subcategories kategori subkategori',
+        // },
         {
           name: safeT('nav.history', 'Riwayat Stok'),
           to: '/dashboard/history',

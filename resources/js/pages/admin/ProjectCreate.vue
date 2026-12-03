@@ -6,7 +6,7 @@
     <div v-else-if="loading" class="card p-8">{{ t('common.loading') }}</div>
     <div v-else-if="loadError" role="alert" class="card p-6 text-red-700"><p>{{ loadError }}</p><button @click="loadOptions" class="btn-secondary mt-3">{{ t('projectsPage.retry') }}</button></div>
     <form v-else @submit.prevent="submit" class="space-y-6">
-      <fieldset :disabled="saving" class="space-y-6 disabled:opacity-70">
+      <fieldset :disabled="saving || importing" class="space-y-6 disabled:opacity-70">
         <section class="card p-6 space-y-4">
           <h2 class="text-lg font-semibold">{{ t('projectsPage.type') }}</h2>
           <div class="grid sm:grid-cols-3 gap-3">
@@ -67,6 +67,23 @@
 
         <section class="card p-6 space-y-4">
           <div class="flex flex-wrap items-center justify-between gap-3"><h2 class="text-lg font-semibold">{{ t(isMsa ? 'projectCreate.plannedItems' : 'projectCreate.items') }}</h2><button type="button" @click="addItem" class="btn-secondary">{{ t('projectCreate.addItem') }}</button></div>
+          <div class="rounded-lg border border-indigo-100 bg-indigo-50 p-4 space-y-3">
+            <div class="flex flex-wrap items-center gap-3"><label class="text-sm font-medium">{{ t('projectBoq.upload') }}<input type="file" accept=".xlsx,.xls" @change="importBoq" :disabled="importing" class="block mt-2 text-sm" data-testid="project-boq-upload" /></label><button type="button" @click="downloadBoqTemplate" class="btn-secondary">{{ t('projectBoq.template') }}</button></div>
+            <p class="text-xs text-indigo-900">{{ t('projectBoq.hint') }}</p>
+            <p v-if="importing" role="status" class="text-sm">{{ t('projectBoq.reading') }}</p>
+            <p v-if="importError" role="alert" class="text-sm text-red-700">{{ importError }}</p>
+            <p v-if="importSuccess" role="status" class="text-sm text-green-800">{{ importSuccess }}</p>
+            <div v-if="boqPreview" class="space-y-3">
+              <label v-if="boqSheets.length > 1" class="block text-sm">{{ t('projectBoq.sheet') }}<select v-model.number="boqSheetIndex" class="input mt-1"><option v-for="(sheet,index) in boqSheets" :key="sheet.name" :value="index">{{ sheet.name }}</option></select></label>
+              <p class="text-sm font-semibold">{{ boqFileName }} · {{ boqPreview.name }} · {{ t('projectBoq.previewCount', { rows: boqPreview.lines.length, items: boqPreviewItems.length }) }}</p>
+              <ul v-if="boqPreview.errors.length" role="alert" class="text-sm text-red-700"><li v-for="(issue,index) in boqPreview.errors.slice(0,20)" :key="index">{{ t('projectBoq.rowError', { row: issue.row, field: t(`projectBoq.${issue.field}`), message: t(`projectBoq.${issue.code}`) }) }}</li></ul>
+              <div class="max-h-72 overflow-auto rounded-lg border bg-white"><table class="data-table w-full text-sm"><thead class="bg-gray-50"><tr><th class="p-2 text-left">{{ t('projectBoq.name') }}</th><th class="p-2">{{ t('projectBoq.unit') }}</th><th class="p-2">{{ t('projectBoq.quantity') }}</th><th class="p-2 text-right">{{ t('projectBoq.material') }}</th><th class="p-2 text-right">{{ t('projectBoq.service') }}</th><th class="p-2 text-right">{{ t('projectCreate.lineTotal') }}</th></tr></thead><tbody><tr v-for="line in boqPreview.lines" :key="line.row" class="border-t"><td class="p-2">{{ line.name }}</td><td class="p-2">{{ line.unit }}</td><td class="p-2">{{ line.quantity }}</td><td class="p-2 text-right whitespace-nowrap">{{ currency(line.material) }}</td><td class="p-2 text-right whitespace-nowrap">{{ currency(line.service) }}</td><td class="p-2 text-right whitespace-nowrap">{{ currency(line.quantity * (line.material + line.service)) }}</td></tr></tbody></table></div>
+              <p class="text-right font-semibold">{{ t('projectBoq.total') }}: {{ currency(boqPreviewItems.reduce((sum,item) => sum + item.quantity * item.unit_price, 0)) }}</p>
+              <p v-if="boqPreview.summaryTotal != null && Math.abs(boqPreview.summaryTotal - boqPreviewItems.reduce((sum,item) => sum + item.quantity * item.unit_price, 0)) > 0.01" class="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">{{ t('projectBoq.totalMismatch', { source: currency(boqPreview.summaryTotal) }) }}</p>
+              <p v-if="boqPreview.lines.some(line => line.material === 0 && line.service === 0)" class="text-sm text-amber-800">{{ t('projectBoq.zeroPrice') }}</p>
+              <div class="flex gap-3"><button type="button" @click="applyBoq" :disabled="!!boqPreview.errors.length" class="btn-primary disabled:opacity-40" data-testid="apply-project-boq">{{ t('projectBoq.apply') }}</button><button type="button" @click="boqSheets = []" class="btn-secondary">{{ t('common.cancel') }}</button></div>
+            </div>
+          </div>
           <label class="block text-sm">{{ t('projectCreate.searchProduct') }}<input v-model="productSearch" @input="searchProducts" type="search" class="input mt-1" /></label>
           <p v-if="productError" class="text-sm text-red-700">{{ productError }}</p>
           <datalist id="project-service-units">
@@ -147,6 +164,37 @@ const canManage = computed(() => ['superadmin', 'admin', 'sales', 'staff'].inclu
 const loading = ref(true), saving = ref(false), loadError = ref(''), error = ref(''), fieldErrors = ref([]), productError = ref('');
 const customers = ref([]), salesPeople = ref([]), products = ref([]), selectedProducts = ref([]), taxRates = ref([]);
 const customerMode = ref('existing'), customerSearch = ref(''), productSearch = ref('');
+const importing = ref(false), importError = ref(''), importSuccess = ref(''), boqFileName = ref('');
+const boqSheets = ref([]), boqSheetIndex = ref(0);
+const boqPreview = computed(() => boqSheets.value[boqSheetIndex.value] || null);
+const boqPreviewItems = computed(() => boqPreview.value?.items || []);
+async function importBoq(event) {
+  const file = event.target.files?.[0];
+  if (!file) return;
+  importing.value = true; importError.value = ''; importSuccess.value = ''; boqSheets.value = [];
+  try {
+    if (!/\.(xlsx|xls)$/i.test(file.name) || file.size > 10 * 1024 * 1024) throw new Error('invalidFile');
+    const { readProjectBoq, projectBoqItems } = await import('../../utils/projectBoqWorkbook');
+    boqSheets.value = readProjectBoq(await file.arrayBuffer()).map(sheet => ({ ...sheet, items: projectBoqItems(sheet.lines) }));
+    boqSheetIndex.value = 0; boqFileName.value = file.name;
+  } catch (failure) {
+    const code = ['invalidFile','invalidHeader','tooLarge'].includes(failure.message) ? failure.message : 'invalidFile';
+    importError.value = t(`projectBoq.${code}`);
+  } finally { importing.value = false; event.target.value = ''; }
+}
+async function downloadBoqTemplate() {
+  try { const { downloadProjectBoqTemplate } = await import('../../utils/projectBoqWorkbook'); downloadProjectBoqTemplate(); }
+  catch { importError.value = t('projectBoq.invalidFile'); }
+}
+function applyBoq() {
+  if (!boqPreview.value || boqPreview.value.errors.length) return;
+  const existing = form.value.items.filter(item => item.isNew || item.manual || item.isService || item.product_id || Number(item.unit_price) !== 0 || Number(item.quantity) !== 1);
+  if (existing.length + boqPreviewItems.value.length > 2000) { importError.value = t('projectBoq.tooManyItems'); return; }
+  const imported = boqPreviewItems.value.map(line => ({ ...makeItem(), manual: line.kind === 'material', isService: line.kind === 'service',
+    manual_item: {name: line.name, unit: line.unit}, service_item: {name: line.name, unit: line.unit}, quantity: line.quantity, unit_price: line.unit_price }));
+  form.value.items = [...existing, ...imported];
+  importSuccess.value = t('projectBoq.success', { count: imported.length }); boqSheets.value = []; importError.value = '';
+}
 let itemKey = 0, productRequest = 0;
 const makeItem = () => ({key: ++itemKey, isNew: false, manual: false, isService: false, manual_item: {name: '', unit: 'pcs'}, service_item: {name: '', unit: 'Jasa'}, product_id: '', quantity: 1, unit_price: 0, new_product: {title: '', sku: '', category: '', brand: ''}});
 const toggleItemMode = (item, mode) => {
@@ -202,7 +250,7 @@ const loadOptions = async () => {
   finally { loading.value = false; }
 };
 const submit = async () => {
-  if (saving.value) return;
+  if (saving.value || importing.value) return;
   saving.value = true; error.value = ''; fieldErrors.value = [];
   try {
     const payload = {...form.value, customer_id: customerMode.value === 'existing' ? form.value.customer_id : null,

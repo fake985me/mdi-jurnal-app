@@ -40,6 +40,22 @@ class InstallationRegisterTest extends TestCase
 
     private function base(int $id = 1): string { return '/api/project-investments/'.$id.'/installation'; }
 
+    public function test_funding_and_expense_quantities_are_preserved_without_changing_physical_progress(): void
+    {
+        $line = $this->line(['quantity' => 100]);
+        $this->postJson($this->base().'/import-entries', ['entries' => [
+            ['installation_budget_line_id' => $line['id'], 'kind' => 'request', 'category' => 'material', 'entry_date' => '2026-12-03', 'quantity' => 6, 'amount' => 100],
+            ['installation_budget_line_id' => $line['id'], 'kind' => 'expense', 'category' => 'service', 'entry_date' => '2026-12-03', 'quantity' => 2.5, 'amount' => 20],
+            ['installation_budget_line_id' => $line['id'], 'kind' => 'request', 'category' => 'material', 'entry_date' => '2026-12-03', 'quantity' => null, 'amount' => 50],
+        ]])->assertCreated();
+        $this->assertDatabaseHas('installation_entries', ['kind' => 'request', 'quantity' => 6]);
+        $this->assertDatabaseHas('installation_entries', ['kind' => 'expense', 'quantity' => 2.5]);
+        $this->assertDatabaseHas('installation_entries', ['kind' => 'request', 'quantity' => 0]);
+        $report = $this->getJson($this->base())->assertOk();
+        $report->assertJsonPath('lines.0.delivered_quantity', 0)->assertJsonPath('lines.0.installed_quantity', 0)
+            ->assertJsonPath('lines.0.tested_quantity', 0)->assertJsonPath('summary.requested', 150);
+    }
+
     public function test_project_summary_and_progress_endpoint_follow_report_and_preserve_fractional_progress(): void
     {
         $this->line();

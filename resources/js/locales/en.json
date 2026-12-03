@@ -98,6 +98,32 @@
         "reasonRequired": "Please select at least one claim reason.",
         "evidenceRequired": "Please upload at least one photo or video as evidence."
     },
+    "projectBoq": {
+        "totalMismatch": "The Excel summary ({source}) differs from Volume × (Material + Labor). Import uses the calculated item totals, not the Excel summary. Review quantities and prices before adding the items.",
+        "upload": "Import items from BoQ Excel", "template": "Download BoQ template", "sheet": "Select worksheet", "reading": "Reading Excel...",
+        "hint": "Columns: Item Material, Satuan, Volume, Harga Material and Harga Jasa. Materials become manual items; labor becomes separate service rows. Total = Volume × (Material + Labor). Summary rows are excluded. Review before adding to the form; importing does not change products or stock.",
+        "previewCount": "{rows} BoQ rows → {items} items", "apply": "Add to project items", "total": "BoQ total before tax", "success": "{count} items added. Review or edit them before saving the project.",
+        "name": "Item Material", "unit": "Unit", "quantity": "Quantity", "material": "Material price", "service": "Labor price",
+        "invalidFile": "Choose a valid .xlsx or .xls file, up to 10 MB.", "invalidHeader": "BoQ columns or items were not found. Use the template format.", "tooLarge": "The worksheet is too large. Maximum 5,000 rows and 200 columns.", "tooManyItems": "The project cannot contain more than 2,000 items after importing.",
+        "invalidText": "Required and must fit the field length limit.", "invalidQuantity": "Enter a whole number from 1 to 1,000,000.", "invalidPrice": "Enter a price from 0 to 9,999,999,999.99 with up to 2 decimals. Formulas must have cached results.", "rowError": "Row {row}, {field}: {message}", "zeroPrice": "Some items have no price. They will be imported with value 0; review their prices before saving the project."
+    },
+    "expenseEvidence": {
+        "destination": "Destination bank account", "bankName": "Destination bank name", "accountNumber": "Destination account number", "accountName": "Destination account holder",
+        "transferHint": "Enter the recipient account. Upload transfer evidence with the expense or add it after saving the payment.",
+        "upload": "Upload payment evidence / signed receipt", "saveEvidence": "Save evidence", "printCash": "Print cash payment receipt",
+        "cashHint": "After saving the cash payment, print its receipt from expense details, obtain the recipient signature, then upload a photo, scan or PDF as evidence.",
+        "cashTitle": "CASH PAYMENT RECEIPT", "number": "Receipt number", "paidTo": "Paid to", "paymentDate": "Payment date", "description": "Description", "amount": "Amount before tax", "subtotal": "Subtotal", "tax": "Tax", "total": "Total cash paid", "notes": "Notes", "preparedBy": "Paid by", "receivedBy": "Received by", "signatureHint": "Sign this receipt, then upload a photo or scan through expense details as payment evidence.", "printButton": "Print / Save PDF", "popup": "Allow pop-up windows to print the receipt."
+    },
+    "paymentPlan": {
+        "existingDp": "A down payment already exists for this invoice. Record subsequent payments as installments or settlement instead of another down payment.",
+        "openDp": "Open existing down payment",
+        "settle": "Settle remaining balance",
+        "settleHint": "This records a separate payment for the remaining balance. Paid down payments and installments stay in the payment history. Future unpaid installments are replaced by this settlement.",
+        "total": "Invoice total", "paid": "Already paid", "remainingAfter": "Balance after payment",
+        "dpInput": "Enter down payment as", "nominal": "Amount (Rp)", "percentage": "Percentage (%)",
+        "hint": "Enter any percentage (for example 30, 40 or 50) or an amount. The next unpaid balance updates when you save. Only Paid payments reduce the outstanding balance.",
+        "loadError": "Failed to load payment details. Please try again."
+    },
     "common": {
         "logout": "Sign Out",
         "login": "Sign In",
@@ -106,6 +132,8 @@
         "delete": "Delete",
         "edit": "Edit",
         "add": "Add",
+        "create": "Create",
+        "view": "View",
         "search": "Search",
         "loading": "Loading...",
         "noData": "No data available",
@@ -190,6 +218,7 @@
         "SalesPeople": "Sales Team",
         "ProjectPlanning": "Project Planning",
         "Accounting": "Accounting",
+        "AccountingTransactions": "Accounting Transactions",
         "AccountingTransactionDetail": "Transaction Details",
         "BankAccounts": "Bank Accounts",
         "TaxRates": "Tax Rate Management",
@@ -286,7 +315,7 @@
     "sales": {
         "title": "Sales Management",
         "subtitle": "Create and manage sales orders",
-        "createSale": "+ Create Sale",
+        "createSale": "Create Sale",
         "salesOrders": "Sales Orders",
         "loadingSales": "Loading sales...",
         "invoice": "Invoice",
@@ -297,7 +326,7 @@
         "delivery": "Delivery",
         "actions": "Actions",
         "noDelivery": "No delivery",
-        "addDelivery": "+ Delivery",
+        "addDelivery": "Add Delivery",
         "excel": "Excel",
         "pdf": "PDF",
         "edit": "Edit",

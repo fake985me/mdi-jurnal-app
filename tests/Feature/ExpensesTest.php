@@ -31,6 +31,7 @@ class ExpensesTest extends TestCase
             $table->unsignedBigInteger('user_id')->nullable(); $table->timestamps();
         });
         (require database_path('migrations/2026_10_20_000001_create_expenses_tables.php'))->up();
+        (require database_path('migrations/2026_12_02_000001_add_payment_destination_to_expenses.php'))->up();
         DB::table('users')->insert(['id' => 1, 'name' => 'Expense Tester', 'email' => 'fixture@example.test', 'role' => 'staff']);
         DB::table('bank_accounts')->insert(['id' => 1, 'bank_name' => 'Test Bank', 'account_number' => '123', 'initial_balance' => 1000]);
         $this->actingAs(User::find(1), 'sanctum');
@@ -41,6 +42,7 @@ class ExpensesTest extends TestCase
         return array_replace([
             'expense_date' => '2026-10-20', 'due_date' => '2026-10-30', 'vendor_name' => 'Vendor Test', 'reference' => 'REF-EXP',
             'status' => 'unpaid', 'notes' => 'Test expense',
+            'destination_bank_name' => 'Recipient Bank', 'destination_account_number' => '987654321', 'destination_account_name' => 'Vendor Test',
             'items' => [
                 ['expense_category_id' => 1, 'description' => 'Internet', 'amount' => 100, 'tax_rate' => 11],
                 ['expense_category_id' => 2, 'description' => 'Transport', 'amount' => 50, 'tax_rate' => 0],
@@ -139,5 +141,48 @@ class ExpensesTest extends TestCase
         $this->getJson('/api/expenses')->assertOk();
         $this->postJson('/api/expenses', $this->payload())->assertForbidden();
         $this->postJson('/api/expense-categories', ['name' => 'Denied'])->assertForbidden();
+    }
+
+    public function test_transfer_requires_and_preserves_destination_separately_from_source_account(): void
+    {
+        $payload = $this->payload(['status' => 'paid', 'bank_account_id' => 1, 'payment_date' => '2026-12-02', 'method' => 'transfer']);
+        $this->postJson('/api/expenses', array_replace($payload, ['destination_account_number' => '']))
+            ->assertUnprocessable()->assertJsonValidationErrors('destination_account_number');
+        $response = $this->postJson('/api/expenses', $payload)->assertCreated()
+            ->assertJsonPath('destination_bank_name', 'Recipient Bank')->assertJsonPath('destination_account_name', 'Vendor Test')
+            ->assertJsonPath('payment.bank_account.id', 1)->assertJsonPath('destination_account_number', '987654321');
+        $this->assertEquals(839, BankAccount::find(1)->current_balance);
+        $this->assertSame('123', BankAccount::find(1)->account_number);
+        $this->getJson('/api/expenses/'.$response->json('id'))->assertOk()->assertJsonPath('destination_account_number', '987654321');
+    }
+
+    public function test_pay_draft_with_transfer_evidence_and_upload_more_after_payment_without_another_debit(): void
+    {
+        $id = $this->postJson('/api/expenses', $this->payload())->assertCreated()->json('id');
+        $this->post('/api/expenses/'.$id.'/pay', [
+            'bank_account_id' => 1, 'payment_date' => '2026-12-02', 'method' => 'transfer',
+            'destination_bank_name' => 'Receiving Bank', 'destination_account_number' => '987', 'destination_account_name' => 'Recipient',
+            'attachments' => [UploadedFile::fake()->create('transfer.pdf', 2, 'application/pdf')],
+        ], ['Accept' => 'application/json'])->assertOk()->assertJsonPath('files.0.name', 'transfer.pdf')->assertJsonPath('destination_account_number', '987');
+        $this->post('/api/expenses/'.$id.'/attachments', [
+            'attachments' => [UploadedFile::fake()->create('signed-receipt.pdf', 2, 'application/pdf')],
+        ], ['Accept' => 'application/json'])->assertOk()->assertJsonCount(2, 'files')->assertJsonMissingPath('attachments')->assertJsonMissingPath('files.0.path');
+        $this->assertEquals(839, BankAccount::find(1)->current_balance);
+        $this->assertSame(1, DB::table('payments')->count());
+        foreach (Expense::find($id)->attachments as $file) Storage::disk('local')->assertExists($file['path']);
+    }
+
+    public function test_cash_receipt_evidence_can_be_added_to_paid_expense_and_invalid_or_excess_files_are_rejected(): void
+    {
+        $id = $this->postJson('/api/expenses', $this->payload(['status' => 'paid', 'bank_account_id' => 1,
+            'payment_date' => '2026-12-02', 'method' => 'cash']))->assertCreated()->assertJsonPath('destination_bank_name', null)->json('id');
+        $this->post('/api/expenses/'.$id.'/attachments', ['attachments' => [UploadedFile::fake()->create('bad.exe', 2)]], ['Accept' => 'application/json'])->assertUnprocessable();
+        $files = array_map(fn ($n) => UploadedFile::fake()->create("signed-$n.pdf", 2, 'application/pdf'), range(1,5));
+        $this->post('/api/expenses/'.$id.'/attachments', ['attachments' => $files], ['Accept' => 'application/json'])->assertOk()->assertJsonCount(5, 'files');
+        $this->post('/api/expenses/'.$id.'/attachments', ['attachments' => [UploadedFile::fake()->create('sixth.pdf', 2, 'application/pdf')]], ['Accept' => 'application/json'])->assertUnprocessable();
+        $this->assertCount(5, Storage::disk('local')->allFiles());
+        $this->assertEquals(839, BankAccount::find(1)->current_balance);
+        $this->actingAs(new User(['email' => 'fixture@example.test', 'role' => 'viewer']), 'sanctum');
+        $this->post('/api/expenses/'.$id.'/attachments', ['attachments' => [$files[0]]], ['Accept' => 'application/json'])->assertForbidden();
     }
 }

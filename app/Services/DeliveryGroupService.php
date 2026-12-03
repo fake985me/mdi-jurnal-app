@@ -3,7 +3,7 @@
 namespace App\Services;
 
 use App\Http\Controllers\Api\DeliveryRequestController;
-use App\Models\{DeliveryGroup, DeliveryGroupMember, DeliveryFulfillment, Sale, Lending, RMAShipment, StockTransfer, StockTransaction, ProjectMaterial};
+use App\Models\{DeliveryGroup, DeliveryGroupMember, DeliveryFulfillment, Sale, Lending, RMAShipment, StockTransfer, StockTransaction, ProjectMaterial, InstallationEntry};
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\{DB, Schema};
@@ -147,13 +147,13 @@ class DeliveryGroupService
 
     private function lockSource(string $key): void
     {
-        $this->check((bool) preg_match('/^(sale|lending|rma|rmagroup|transfer|stock|material)-([1-9][0-9]*)$/', $key, $match), 'Jenis dokumen pengiriman tidak didukung.');
+        $this->check((bool) preg_match('/^(sale|lending|rma|rmagroup|transfer|stock|material|installation)-([1-9][0-9]*)$/', $key, $match), 'Jenis dokumen pengiriman tidak didukung.');
         [, $type, $id] = $match;
         $class = match ($type) { 'sale' => Sale::class, 'lending' => Lending::class, 'rma', 'rmagroup' => RMAShipment::class,
-            'transfer' => StockTransfer::class, 'stock' => StockTransaction::class, 'material' => ProjectMaterial::class };
+            'transfer' => StockTransfer::class, 'stock' => StockTransaction::class, 'material' => ProjectMaterial::class, 'installation' => InstallationEntry::class };
         $candidate = $class::findOrFail($id);
         if ($type === 'sale' && $candidate->project_investment_id) $candidate->project()->lockForUpdate()->firstOrFail();
-        if ($type === 'material') $candidate->project()->lockForUpdate()->firstOrFail();
+        if (in_array($type, ['material', 'installation'], true)) $candidate->project()->lockForUpdate()->firstOrFail();
         if ($type === 'transfer' && $candidate->project_investment_item_id) $candidate->projectItem->project()->lockForUpdate()->firstOrFail();
         $class::lockForUpdate()->findOrFail($id);
     }

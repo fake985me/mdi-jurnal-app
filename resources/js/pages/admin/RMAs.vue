@@ -1,12 +1,12 @@
 <template>
-  <div class="space-y-5">
+  <div class="space-y-5" :class="{ 'form-page': formPage }">
     <!-- Header -->
     <div class="flex flex-wrap justify-between items-center gap-3">
       <div>
         <h2 v-if="!embedded" class="text-2xl font-bold bg-linear-to-r from-red-600 to-orange-600 bg-clip-text text-transparent">{{ $t('pageTitles.RMAs') }}</h2>
         <p class="text-sm text-gray-600 mt-1">{{ $t('ui.manageProductReturnsAndWarrantyClaims') }}</p>
       </div>
-      <button @click="showModal = true; resetForm()"
+      <button @click="openFormPage()"
         class="px-6 py-3 bg-linear-to-r from-red-600 to-red-700 text-white rounded-lg hover:from-red-700 hover:to-red-800 transition-all duration-200 shadow-md hover:shadow-lg font-medium">
         {{ $t('ui.newRma') }}
       </button>
@@ -97,13 +97,13 @@
               <ul v-if="rma.claim_details?.reasons?.length" class="min-w-48 space-y-3">
                 <li v-for="(reason, index) in rma.claim_details.reasons" :key="index">
                   <span class="font-medium text-gray-900">{{ reason.code ? $t(`claimForm.${reason.code}`) : reason.label }}</span>
-                  <p v-if="reason.details" class="mt-1 whitespace-pre-wrap break-words text-xs">{{ reason.details }}</p>
+                  <p v-if="reason.details" class="mt-1 whitespace-pre-wrap wrap-break-words text-xs">{{ reason.details }}</p>
                 </li>
               </ul>
               <span v-else class="capitalize">{{ $label(rma.reason) }}</span>
             </td>
             <td class="px-6 py-4 text-sm text-gray-600">
-              <p class="min-w-48 max-w-xs whitespace-pre-wrap break-words">{{ rma.claim_details?.notes || '-' }}</p>
+              <p class="min-w-48 max-w-xs whitespace-pre-wrap wrap-break-words">{{ rma.claim_details?.notes || '-' }}</p>
             </td>
             <td class="px-6 py-4 text-sm">
               <span v-if="rma.condition" :class="getConditionBadge(rma.condition)" class="capitalize">{{
@@ -143,8 +143,9 @@
     </div>
 
     <!-- Create Modal -->
-    <div v-if="showModal" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
-      <div class="bg-white rounded-xl p-6 w-full max-w-2xl max-h-[90vh] overflow-y-auto">
+    <div v-if="showModal" class="tab-form" :class="formPage ? 'mx-auto py-4 sm:py-8' : 'fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4'" @click.self="closeFormPage">
+      <div class="bg-white rounded-xl p-5 sm:p-6 w-full overflow-y-auto shadow-md" :class="formPage ? '' : 'max-w-2xl max-h-[90dvh]'">
+        <h3 class="text-2xl font-bold mb-6">{{ $t('ui.newLending2') }}</h3>
         <h3 class="text-2xl font-bold mb-6">{{ $t('ui.newRma2') }}</h3>
 
         <form @submit.prevent="saveRMA" class="space-y-4">
@@ -326,8 +327,8 @@
                 class="flex items-center justify-between p-2 bg-white rounded-lg border">
                 <div class="flex items-center space-x-3 min-w-0">
                   <img v-if="file.preview && file.type.startsWith('image/')" :src="file.preview"
-                    class="w-10 h-10 object-cover rounded flex-shrink-0" />
-                  <div v-else class="w-10 h-10 bg-red-100 rounded flex items-center justify-center flex-shrink-0">
+                    class="w-10 h-10 object-cover rounded shrink-0" />
+                  <div v-else class="w-10 h-10 bg-red-100 rounded flex items-center justify-center shrink-0">
                     <span class="text-red-600 text-xs font-bold">{{ $t('sales.pdf') }}</span>
                   </div>
                   <div class="min-w-0">
@@ -336,7 +337,7 @@
                   </div>
                 </div>
                 <button type="button" @click="removeFile(index)"
-                  class="text-red-500 hover:text-red-700 ml-2 flex-shrink-0">
+                  class="text-red-500 hover:text-red-700 ml-2 shrink-0">
                   ✕
                 </button>
               </div>
@@ -351,7 +352,7 @@
           </div>
 
           <div class="flex justify-end space-x-3 pt-4 border-t">
-            <button type="button" @click="showModal = false" class="btn-secondary">{{ $t('common.cancel') }}</button>
+            <button type="button" @click="closeFormPage" class="btn-secondary">{{ $t('common.cancel') }}</button>
             <button type="submit" :disabled="saving || !canSubmit" class="btn-primary disabled:opacity-50">
               {{ saving ? $t('sales.saving') : `Create ${selectedProducts.length || ''} RMA` }}
             </button>
@@ -472,6 +473,7 @@ defineProps({embedded: {type: Boolean, default: false}});
 import { useAuthStore } from '../../stores/auth';
 
 const route = useRoute();
+const formPage = computed(() => ['1', 'true'].includes(route.query.create));
 const router = useRouter();
 const authStore = useAuthStore();
 const canInspect = computed(() => ['superadmin', 'admin', 'sales', 'staff'].includes(authStore.user?.role));
@@ -798,6 +800,25 @@ const checkProductEligibility = async (sp) => {
   }
 };
 
+const openFormPage = () => {
+  window.open(`/dashboard/rmas?create=1`, '_blank');
+};
+
+const closeFormPage = () => {
+  if (!formPage.value) {
+    showModal.value = false;
+    return;
+  }
+  if (window.opener) {
+    window.close();
+    window.setTimeout(() => {
+      if (!window.closed) window.location.replace('/dashboard/rmas');
+    }, 100);
+    return;
+  }
+  window.location.replace('/dashboard/rmas');
+};
+
 const resetForm = () => {
   form.value = {
     sale_id: '',
@@ -902,13 +923,19 @@ const saveRMA = async () => {
       headers: { 'Content-Type': 'multipart/form-data' },
     });
 
-    showModal.value = false;
-    loadRMAs();
-
     // Show success with possible partial errors
     if (response.data.errors?.length) {
       alert(response.data.message);
     }
+    if (formPage.value) {
+      if (window.opener) {
+        window.opener.postMessage({ type: 'admin-data-saved', resource: 'rmas' }, window.location.origin);
+      }
+      closeFormPage();
+      return;
+    }
+    showModal.value = false;
+    loadRMAs();
   } catch (err) {
     error.value = err.response?.data?.message || uiText("Gagal menyimpan RMA");
   } finally {
@@ -984,12 +1011,32 @@ const deleteRMA = async (id) => {
 };
 
 const refreshAfterInspection = () => {
-  if (!showModal.value && !showConditionModal.value && !showEvidenceModal.value) loadRMAs(rmas.value.current_page || 1);
+  if (!formPage.value && !showModal.value && !showConditionModal.value && !showEvidenceModal.value) loadRMAs(rmas.value.current_page || 1);
+};
+const onListUpdated = (event) => {
+  if (event.origin === window.location.origin && event.data?.type === 'admin-data-saved' && event.data.resource === 'rmas') {
+    refreshAfterInspection();
+  }
 };
 onMounted(() => {
-  loadRMAs();
-  loadSalesWithWarranty();
+  window.addEventListener('message', onListUpdated);
   window.addEventListener('focus', refreshAfterInspection);
+  loadSalesWithWarranty();
+  if (formPage.value) {
+    resetForm();
+    showModal.value = true;
+    return;
+  }
+  loadRMAs();
 });
-onUnmounted(() => window.removeEventListener('focus', refreshAfterInspection));
+onUnmounted(() => {
+  window.removeEventListener('focus', refreshAfterInspection);
+  window.removeEventListener('message', onListUpdated);
+});
 </script>
+
+<style scoped>
+.form-page > :not(.tab-form) {
+  display: none !important;
+}
+</style>

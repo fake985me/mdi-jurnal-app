@@ -1,5 +1,5 @@
 <template>
-    <div class="space-y-6">
+    <div class="space-y-6" :class="{ 'form-page': formPage }">
         <!-- Header -->
         <div class="flex flex-wrap justify-between items-center gap-4">
             <div>
@@ -7,7 +7,7 @@
                 <p class="text-gray-500 text-sm mt-1">{{ $t('assetPage.subtitle') }}</p>
             </div>
             <div class="flex flex-wrap items-center gap-3">
-                <button type="button" @click="openModal" class="btn-primary whitespace-nowrap">
+                <button type="button" @click="openFormPage()" class="btn-primary whitespace-nowrap">
                     + {{ $t('ui.addNewAsset') }}
                 </button>
                 <p class="text-xs text-gray-500 max-w-sm">{{ $t('ui.asetDibuatOtomatisDariPembelianDenganOpsiPurchaseForAsset') }}</p>
@@ -50,7 +50,7 @@
                     <option value="disposed">{{ $t('labels.disposed') }}</option>
                 </select>
             </div>
-            <div class="mt-3 flex justify-between items-center"><button @click="resetFilters" class="text-sm text-blue-600">{{ $t('assetPage.reset') }}</button><select v-model.number="filters.per_page" @change="loadAssets()" :aria-label="$t('ui.rows')" class="input !w-auto"><option :value="15">15</option><option :value="25">25</option><option :value="50">50</option></select></div>
+            <div class="mt-3 flex justify-between items-center"><button @click="resetFilters" class="text-sm text-blue-600">{{ $t('assetPage.reset') }}</button><select v-model.number="filters.per_page" @change="loadAssets()" :aria-label="$t('ui.rows')" class="input w-auto!"><option :value="15">15</option><option :value="25">25</option><option :value="50">50</option></select></div>
         </div>
 
         <!-- Assets Table -->
@@ -180,14 +180,13 @@
         </Dialog>
 
         <!-- Asset Modal -->
-        <div v-if="showModal" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4"
-            @click.self="showModal = false">
-            <div class="bg-white rounded-xl p-6 w-full max-w-4xl max-h-[90vh] overflow-y-auto">
+        <div v-if="showModal" class="tab-form" :class="formPage ? 'mx-auto py-4 sm:py-8' : 'fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4'" @click.self="closeFormPage">
+            <div class="bg-white rounded-xl p-5 sm:p-6 w-full overflow-y-auto shadow-md" :class="formPage ? '' : 'max-w-2xl max-h-[90dvh]'">
                 <div class="flex justify-between items-center mb-6">
                     <h3 class="text-2xl font-bold text-gray-900">
                         {{ editingAsset ? $t('ui.editAsset') : $t('ui.addNewAsset') }}
                     </h3>
-                    <button @click="showModal = false" class="text-gray-400 hover:text-gray-600 text-2xl">&times;</button>
+                    <button @click="closeFormPage" class="text-gray-400 hover:text-gray-600 text-2xl">&times;</button>
                 </div>
 
                 <form @submit.prevent="saveAsset" class="space-y-6">
@@ -320,8 +319,8 @@
 
                     <!-- Form Actions -->
                     <div class="flex justify-end gap-3 pt-4 border-t">
-                        <button type="button" @click="showModal = false" class="btn-secondary">{{ $t('common.cancel') }}</button>
-                        <button type="submit" :disabled="saving" class="btn-primary">
+                        <button type="button" @click="closeFormPage" class="btn-secondary">{{ $t('common.cancel') }}</button>
+                        <button type="submit" :disabled="saving || formLoadFailed" class="btn-primary">
                             {{ saving ? $t('sales.saving') : $t('ui.saveAsset') }}
                         </button>
                     </div>
@@ -330,7 +329,7 @@
         </div>
 
         <!-- Quick Add Product Modal -->
-        <div v-if="showProductModal" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[60] p-4"
+        <div v-if="showProductModal" class="product-modal fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-60 p-4"
             @click.self="showProductModal = false">
             <div class="bg-white rounded-xl p-6 w-full max-w-lg">
                 <div class="flex justify-between items-center mb-6">
@@ -385,8 +384,12 @@
 import { displayDate, uiText, uiLocale } from '../../utils/uiText';
 
 import { computed, ref, onMounted, onBeforeUnmount } from 'vue';
+import { useRoute } from 'vue-router';
 import { Dialog, DialogPanel, DialogTitle } from '@headlessui/vue';
 import api from '../../services/api';
+
+const route = useRoute();
+const formPage = computed(() => ['1', 'true'].includes(route.query.create) || Boolean(route.query.edit));
 
 const assets = ref({ data: [] });
 const filterOptions = ref({
@@ -400,6 +403,7 @@ const showModal = ref(false);
 const showProductModal = ref(false);
 const editingAsset = ref(null);
 const saving = ref(false);
+const formLoadFailed = ref(false);
 const saveError = ref('');
 const savingProduct = ref(false);
 
@@ -454,6 +458,7 @@ const loadFilterOptions = async () => {
 };
 
 const loadAssets = async (page = 1) => {
+    if (typeof page !== 'number') page = 1;
     const id = ++listRequest;
     loadError.value = '';
     loading.value = true;
@@ -465,6 +470,35 @@ const loadAssets = async (page = 1) => {
         if (id === listRequest) loadError.value = uiText('assetPage.loadError');
     } finally {
         if (id === listRequest) loading.value = false;
+    }
+};
+
+const openFormPage = (assetId = null) => {
+    const target = assetId
+        ?`/dashboard/assets?edit=${encodeURIComponent(assetId)}`
+        :`/dashboard/assets?create=1`;
+    window.open(target, '_blank');
+};
+
+const closeFormPage = () => {
+    if (!formPage.value) {
+        showModal.value = false;
+        return;
+    }
+    if (window.opener) {
+        window.close();
+        window.setTimeout(() => {
+            if (!window.closed) window.location.replace('/dashboard/assets');
+        }, 100);
+        return;
+    }
+    window.location.replace('/dashboard/assets');
+};
+
+const onListUpdated = (event) => {
+    if (event.origin === window.location.origin && event.data?.type === 'admin-data-saved' && event.data.resource === 'assets') {
+        loadAssets();
+        loadFilterOptions();
     }
 };
 
@@ -498,6 +532,10 @@ const openModal = () => {
 };
 
 const editAsset = (asset) => {
+    if (!formPage.value) {
+        openFormPage(asset.id);
+        return;
+    }
     saveError.value = '';
     editingAsset.value = asset;
     form.value = {
@@ -535,6 +573,7 @@ const onPurchaseItemChange = () => {
 };
 
 const saveAsset = async () => {
+    if (saving.value || formLoadFailed.value) return;
     saving.value = true;
     saveError.value = '';
     try {
@@ -548,6 +587,13 @@ const saveAsset = async () => {
             await api.put(`/assets/${editingAsset.value.id}`, data);
         } else {
             await api.post('/assets', data);
+        }
+        if (formPage.value) {
+            if (window.opener) {
+                window.opener.postMessage({ type: 'admin-data-saved', resource: 'assets' }, window.location.origin);
+            }
+            closeFormPage();
+            return;
         }
         showModal.value = false;
         loadAssets();
@@ -633,6 +679,10 @@ const viewAsset = async id => {
     } catch(error) { loadError.value = errorMessage(error); }
 };
 const editWithHistory = async id => {
+    if (!formPage.value) {
+        openFormPage(id);
+        return;
+    }
     try { editAsset((await api.get(`/assets/${id}`)).data); }
     catch(error) { loadError.value = errorMessage(error); }
 };
@@ -702,10 +752,36 @@ const statusClass = (status) => {
     return classes[status] || 'px-2 py-1 text-xs rounded-full bg-gray-100 text-gray-800';
 };
 
-onBeforeUnmount(() => { ++listRequest; });
+onBeforeUnmount(() => {
+    ++listRequest;
+    window.removeEventListener('message', onListUpdated);
+});
 
-onMounted(() => {
+onMounted(async () => {
+    window.addEventListener('message', onListUpdated);
     loadFilterOptions();
+    if (formPage.value) {
+        openModal();
+        const editId = Array.isArray(route.query.edit) ? route.query.edit[0] : route.query.edit;
+        if (editId) {
+            saving.value = true;
+            try {
+                editAsset((await api.get(`/assets/${encodeURIComponent(editId)}`)).data);
+            } catch (error) {
+                saveError.value = errorMessage(error);
+                formLoadFailed.value = true;
+            } finally {
+                saving.value = false;
+            }
+        }
+        return;
+    }
     loadAssets();
 });
 </script>
+
+<style scoped>
+.form-page > :not(.tab-form):not(.product-modal) {
+  display: none !important;
+}
+</style>

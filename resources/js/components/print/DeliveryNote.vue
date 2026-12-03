@@ -23,7 +23,7 @@
       </tbody></table></td>
     </tr></tbody></table>
     <table class="items">
-      <colgroup><col style="width:6%" /><col style="width:68%" /><col style="width:19%" /><col style="width:7%" /></colgroup>
+      <colgroup><col style="width:6%" /><col style="width:47%" /><col style="width:40%" /><col style="width:7%" /></colgroup>
       <thead><tr><th>No.</th><th>{{ t('deliveryNote.item') }}</th><th>{{ t('projectInvestment.description') }}</th><th class="quantity">Qty</th></tr></thead>
       <tbody>
         <tr v-for="(item, index) in layout.products" :key="index">
@@ -33,21 +33,13 @@
         <tr v-if="!note.items.length"><td colspan="4">{{ t('deliveryNote.empty') }}</td></tr>
       </tbody>
     </table>
-    <div class="total">{{ t('deliveryNote.total') }}: {{ note.totalQuantity }} {{ t('deliveryNote.units') }}</div>
+    <!-- <div class="total">{{ t('deliveryNote.total') }}: {{ note.totalQuantity }} {{ t('deliveryNote.units') }}</div> -->
     <!-- <p v-if="note.items.some(item => !hasSerial(item))" class="muted">{{ t('deliveryNote.missingSerialHint') }}</p>
     <div class="notes"><strong>{{ t('deliveryNote.notes') }}</strong><br />{{ note.notes || '—' }}</div> -->
     <div v-if="note.damagedSerials?.length || note.damageNotes" class="notes">
       <strong>{{ t('rmaShipping.damagedSerials') }}</strong><br />{{ note.damagedSerials?.join(', ') || '—' }}
       <br /><strong>{{ t('rmaShipping.damageNotes') }}</strong><br />{{ note.damageNotes || '—' }}
     </div>
-    <p class="receipt">{{ t('deliveryNote.receipt') }}</p>
-    <table class="signatures"><tbody>
-      <tr><td>{{ t('deliveryNote.preparedBy') }}</td><td>{{ t('deliveryNote.sender') }}</td><td>{{ t('deliveryNote.recipient') }}</td></tr>
-      <tr><td class="signature-space"></td><td></td><td></td></tr>
-      <tr><td><div class="signature-name">{{ t('deliveryNote.signature') }}</div></td><td><div class="signature-name">{{ t('deliveryNote.signature') }}</div></td><td><div class="signature-name">{{ t('deliveryNote.recipientSignature') }}</div></td></tr>
-    </tbody></table>
-    <footer class="company-footer"><img :src="'/assets/static/kop/delivery-footer.svg'" alt="Gedung TIFA Lantai 3 suite 301, JL. Kuningan Barat No. 26 Jakarta Selatan 12710. Indonesia. Tel. +6221-293-06714 www.mdi-solutions.com" /></footer>
-    </section>
     <section v-if="layout.serialBoxes.length" class="serial-appendix">
       <h2>{{ t('deliveryNote.serialList') }}</h2>
       <p class="appendix-reference">{{ note.number }}</p>
@@ -61,6 +53,16 @@
           <td class="quantity">{{ unitIndex + 1 }}</td><td>{{ unit.serial || t('deliveryNote.missingSerial') }}</td><td>{{ unit.productNumber }}</td>
         </tr></tbody>
       </table>
+    </section>
+    <p class="receipt">{{ t('deliveryNote.receipt') }}</p>
+    <div class="document-footer">
+    <table class="signatures"><tbody>
+      <tr><td>{{ t('deliveryNote.preparedBy') }}</td><td>{{ t('deliveryNote.sender') }}</td><td>{{ t('deliveryNote.recipient') }}</td></tr>
+      <tr><td class="signature-space"></td><td></td><td></td></tr>
+      <tr><td><div class="signature-name">{{ t('deliveryNote.signature') }}</div></td><td><div class="signature-name">{{ t('deliveryNote.signature') }}</div></td><td><div class="signature-name">{{ t('deliveryNote.recipientSignature') }}</div></td></tr>
+    </tbody></table>
+    <footer class="company-footer"><img :src="'/assets/static/kop/delivery-footer.svg'" alt="Gedung TIFA Lantai 3 suite 301, JL. Kuningan Barat No. 26 Jakarta Selatan 12710. Indonesia. Tel. +6221-293-06714 www.mdi-solutions.com" /></footer>
+    </div>
     </section>
   </main>
 </template>
@@ -84,7 +86,8 @@ table { border-spacing: 0; }
 .note-page { display: flex; flex-direction: column; min-height: 269mm; }
 .letterhead { width: 100%; margin-bottom: 16px; }
 .letterhead img, .company-footer img { display: block; width: 100%; height: auto; }
-.company-footer { width: 100%; margin-top: auto; padding-top: 16px; break-inside: avoid; page-break-inside: avoid; }
+.document-footer { width: 100%; margin-top: auto; break-inside: avoid; page-break-inside: avoid; }
+.company-footer { width: 100%; padding-top: 16px; }
 h1 { margin: 0; font-size: 22px; font-weight: bold; letter-spacing: 2px; }
 .subtitle { color: #64748b; margin: 2px 0 18px; }
 .details { width: 100%; margin-bottom: 22px; table-layout: fixed; }
@@ -101,9 +104,9 @@ h1 { margin: 0; font-size: 22px; font-weight: bold; letter-spacing: 2px; }
 .items td strong { font-size: 14px; }
 .specification { white-space: pre-line; }
 .items .quantity { text-align: center; }
-.serial-appendix { break-before: page; page-break-before: always; margin-top: 30px; }
-.serial-appendix h2 { margin: 0; font-size: 16px; }
-.appendix-reference { margin: 0 0 16px; font-size: 11px; }
+.serial-appendix { margin-top: 20px; }
+.serial-appendix h2 { margin: 0; font-size: 16px; break-after: avoid; page-break-after: avoid; }
+.appendix-reference { margin: 0 0 12px; font-size: 11px; break-after: avoid; page-break-after: avoid; }
 .serial-table { width: 112mm; max-width: 100%; border-collapse: collapse; table-layout: fixed; margin: 0 0 24px; color: #111; font: 12px/1.3 Arial, sans-serif; break-inside: avoid; page-break-inside: avoid; }
 .serial-table th { background: #aaa; text-align: center; font-weight: bold; }
 .serial-table th, .serial-table td { border: 1px solid #111; padding: 2px 6px; height: 20px; overflow-wrap: anywhere; }

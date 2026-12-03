@@ -57,8 +57,8 @@
     </div>
 
     <!-- Products Table with ALL Database Specification Fields -->
-    <div class="table-container">
-      <table class="products-table">
+    <div class="table-container" role="region" :aria-label="$t('nav.publicProducts')" tabindex="0">
+      <table class="products-table data-table">
         <thead>
           <tr>
             <th class="sticky-col first-col">{{ $t('sales.actions') }}</th>
@@ -127,16 +127,18 @@
         <tbody>
           <tr v-for="product in products.data" :key="product.id">
             <!-- Actions -->
-            <td class="sticky-col first-col actions">
-              <button @click="toggleActive(product)" class="btn-icon" :title="product.is_active ? $t('ui.deactivate') : $t('ui.activate')">
-                <i :class="['fas', product.is_active ? 'fa-eye-slash' : 'fa-eye']"></i>
-              </button>
-              <button @click="editProduct(product)" class="btn-icon" :title="$t('common.edit')">
-                <i class="fas fa-edit"></i>
-              </button>
-              <button @click="deleteProduct(product)" class="btn-icon btn-danger" :title="$t('common.delete')">
-                <i class="fas fa-trash"></i>
-              </button>
+            <td class="sticky-col first-col">
+              <div class="actions">
+                <button @click="toggleActive(product)" class="btn-icon" :aria-label="product.is_active ? $t('ui.deactivate') : $t('ui.activate')" :title="product.is_active ? $t('ui.deactivate') : $t('ui.activate')">
+                  <i :class="['fas', product.is_active ? 'fa-eye-slash' : 'fa-eye']"></i>
+                </button>
+                <button @click="editProduct(product)" class="btn-icon" :aria-label="$t('common.edit')" :title="$t('common.edit')">
+                  <i class="fas fa-edit"></i>
+                </button>
+                <button @click="deleteProduct(product)" class="btn-icon btn-danger" :aria-label="$t('common.delete')" :title="$t('common.delete')">
+                  <i class="fas fa-trash"></i>
+                </button>
+              </div>
             </td>
             <!-- ID -->
             <td class="sticky-col second-col font-mono font-bold">{{ product.id }}</td>
@@ -1087,55 +1089,103 @@ async function handleFileImport(event) {
 }
 
 .table-container {
-  overflow-x: auto;
-  background: white;
-  border-radius: 8px;
-  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+  --actions-width: 144px;
+  --id-width: 64px;
+  isolation: isolate;
+  overflow: auto;
+  max-width: 100%;
+  max-height: 70vh;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-card);
+  -webkit-overflow-scrolling: touch;
+}
+
+.table-container:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
 }
 
 .products-table {
-  width: 100%;
-  border-collapse: collapse;
+  width: max-content;
+  min-width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  color: var(--card-foreground);
 }
 
 .products-table th,
 .products-table td {
-  padding: 8px 12px;
+  box-sizing: border-box;
+  min-width: 112px;
+  padding: 12px 16px;
   text-align: left;
-  border-bottom: 1px solid #eee;
+  vertical-align: middle;
+  border-bottom: 1px solid var(--border);
   white-space: nowrap;
   font-size: 13px;
 }
 
 .products-table th {
-  background: #f8fafc;
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  background: var(--muted);
   font-weight: 600;
-  color: #334155;
+  color: var(--muted-foreground);
+}
+
+.products-table tbody tr {
+  background: var(--card);
+}
+
+.products-table tbody tr:hover {
+  background: var(--muted);
+}
+
+.products-table tbody tr:last-child td {
+  border-bottom: 0;
 }
 
 .sticky-col {
   position: sticky;
-  background: white;
+  background: inherit;
   z-index: 2;
 }
 
 thead .sticky-col {
-  background: #f8fafc;
-  z-index: 3;
+  background: var(--muted);
+  z-index: 4;
 }
 
-.first-col {
+.products-table .first-col {
   left: 0;
-  box-shadow: 2px 0 4px -2px rgba(0, 0, 0, 0.1);
+  width: var(--actions-width);
+  min-width: var(--actions-width);
+  max-width: var(--actions-width);
 }
 
-.second-col {
-  left: 95px;
-  box-shadow: 2px 0 4px -2px rgba(0, 0, 0, 0.1);
+.products-table .second-col {
+  left: var(--actions-width);
+  width: var(--id-width);
+  min-width: var(--id-width);
+  max-width: var(--id-width);
+  box-shadow: inset -1px 0 var(--border);
+  font-variant-numeric: tabular-nums;
+}
+
+.products-table :is(th, td):nth-child(4) {
+  min-width: 80px;
+}
+
+.products-table :is(th, td):nth-child(6) {
+  min-width: 160px;
 }
 
 .cell-truncate {
-  max-width: 180px;
+  min-width: 220px;
+  max-width: 220px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1155,23 +1205,22 @@ thead .sticky-col {
 }
 
 .product-image {
-  width: 60px;
-  height: 60px;
+  width: 48px;
+  height: 48px;
   object-fit: cover;
   border-radius: 4px;
 }
 
 .no-image {
-  display: inline-block;
-  width: 60px;
-  height: 60px;
-  background: #f0f0f0;
-  border-radius: 4px;
+  width: 48px;
+  height: 48px;
+  background: var(--muted);
+  border-radius: var(--radius-md);
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 10px;
-  color: #999;
+  font-size: 11px;
+  color: var(--muted-foreground);
 }
 
 .product-title {
@@ -1201,21 +1250,35 @@ thead .sticky-col {
 }
 
 .actions {
-  display: flex;
-  gap: 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
 }
 
 .btn-icon {
   background: none;
   border: none;
   cursor: pointer;
-  padding: 4px 8px;
-  color: #666;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border-radius: var(--radius-md);
+  color: var(--muted-foreground);
   transition: color 0.2s;
 }
 
 .btn-icon:hover {
-  color: #333;
+  color: var(--primary);
+  background: var(--accent);
+}
+
+.btn-icon:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
 }
 
 .btn-icon.btn-danger:hover {

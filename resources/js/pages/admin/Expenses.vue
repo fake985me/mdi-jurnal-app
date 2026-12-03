@@ -107,8 +107,12 @@
           <div class="overflow-x-auto"><table class="w-full text-sm"><thead class="bg-slate-50"><tr><th class="cell text-left">{{ t('expenses.category') }}</th><th class="cell text-left">{{ t('expenses.description') }}</th><th class="cell text-right">{{ t('expenses.amount') }}</th><th class="cell text-right">{{ t('expenses.taxRate') }}</th><th class="cell text-right">{{ t('expenses.total') }}</th></tr></thead><tbody><tr v-for="item in selected.items" :key="item.id" class="border-b"><td class="cell">{{ item.category?.name }}</td><td class="cell whitespace-pre-wrap">{{ item.description || '—' }}</td><td class="cell text-right">{{ money(item.amount) }}</td><td class="cell text-right">{{ item.tax_rate }}%</td><td class="cell text-right">{{ money(item.total) }}</td></tr></tbody></table></div>
           <div class="ml-auto max-w-sm space-y-2 text-sm"><p class="flex justify-between"><span>{{ t('expenses.subtotal') }}</span><span>{{ money(selected.subtotal) }}</span></p><p class="flex justify-between"><span>{{ t('expenses.tax') }}</span><span>{{ money(selected.tax_amount) }}</span></p><p class="flex justify-between border-t pt-3 text-lg font-semibold"><span>{{ t('expenses.grandTotal') }}</span><span>{{ money(selected.total_amount) }}</span></p></div>
           <div v-if="selected.status === 'paid'" class="rounded-lg bg-emerald-50 p-4 text-sm space-y-1"><p>{{ t('expenses.account') }}: {{ selected.payment?.bank_account?.bank_name }} · {{ selected.payment?.bank_account?.account_number }}</p><p>{{ t('expenses.paymentDate') }}: {{ displayDate(selected.payment?.payment_date) }}</p><p>{{ t('expenses.method') }}: {{ methodLabel(selected.payment?.method) }}</p></div>
+          <div v-if="selected.payment?.method === 'transfer'" class="rounded-lg border p-4 text-sm space-y-1"><p class="font-semibold">{{ t('expenseEvidence.destination') }}</p><p>{{ selected.destination_bank_name || '—' }} · {{ selected.destination_account_number || '—' }}</p><p>{{ selected.destination_account_name || '—' }}</p></div>
+          <button v-if="selected.status === 'paid' && selected.payment?.method === 'cash'" type="button" @click="printCash" class="btn-secondary">{{ t('expenseEvidence.printCash') }}</button>
+          <p v-if="selected.payment?.method === 'cash'" class="text-xs text-slate-500">{{ t('expenseEvidence.cashHint') }}</p>
           <p v-if="selected.notes" class="whitespace-pre-wrap text-sm text-slate-600">{{ selected.notes }}</p>
           <div v-if="selected.files?.length"><p class="text-sm font-semibold mb-2">{{ t('expenses.attachments') }}</p><button v-for="file in selected.files" :key="file.id" @click="downloadFile(file)" class="block py-1 text-sm text-blue-600 hover:underline">{{ file.name }}</button></div>
+          <div v-if="canWrite && selected.status !== 'cancelled'" class="rounded-lg border p-4 space-y-3"><label class="form-label">{{ t('expenseEvidence.upload') }}<input type="file" multiple accept=".jpg,.jpeg,.png,.webp,.pdf" @change="chooseFiles" /><span class="text-xs font-normal">{{ t('expenses.attachmentHint') }}</span></label><span v-for="file in files" :key="file.name" class="block text-xs">{{ file.name }}</span><button type="button" @click="uploadEvidence" :disabled="saving || !files.length" class="btn-secondary">{{ t('expenseEvidence.saveEvidence') }}</button></div>
           <div v-if="canWrite" class="flex flex-wrap justify-end gap-3 pt-4 border-t"><template v-if="selected.status === 'unpaid'"><button @click="removeExpense" :disabled="saving" class="field text-red-600">{{ t('expenses.delete') }}</button><button @click="openForm(selected)" :disabled="saving || !optionsReady" class="btn-secondary">{{ t('expenses.edit') }}</button><button @click="openPayment" :disabled="saving || !optionsReady" class="btn-primary">{{ t('expenses.pay') }}</button></template><button v-if="selected.status !== 'cancelled'" @click="cancelExpense" :disabled="saving" class="field text-red-600">{{ t('expenses.cancel') }}</button></div>
         </div>
         <form v-else-if="mode === 'create' || mode === 'edit' || mode === 'pay'" @submit.prevent="save" class="space-y-5">
@@ -126,6 +130,9 @@
             <label class="form-label">{{ t('expenses.attachments') }}<input type="file" multiple accept=".jpg,.jpeg,.png,.webp,.pdf" @change="chooseFiles" class="block text-sm mt-2" /><span class="text-xs font-normal text-slate-400">{{ t('expenses.attachmentHint') }}</span><span v-for="file in files" :key="file.name" class="block text-xs text-slate-600">{{ file.name }}</span><span v-for="file in selected?.files || []" :key="file.id" class="block text-xs text-slate-400">{{ file.name }}</span></label>
             <label class="form-label">{{ t('expenses.status') }}<select v-model="form.status" class="input"><option value="unpaid">{{ t('expenses.payLater') }}</option><option value="paid">{{ t('expenses.payNow') }}</option></select></label>
           </template>
+          <label v-if="mode === 'pay'" class="form-label">{{ t('expenseEvidence.upload') }}<input type="file" multiple accept=".jpg,.jpeg,.png,.webp,.pdf" @change="chooseFiles" /><span class="text-xs font-normal">{{ t('expenses.attachmentHint') }}</span><span v-for="file in files" :key="file.name">{{ file.name }}</span></label>
+          <div v-if="(mode === 'pay' || form.status === 'paid') && form.method === 'transfer'" class="grid sm:grid-cols-3 gap-4 rounded-lg border border-blue-100 p-4"><p class="sm:col-span-3 text-sm font-semibold">{{ t('expenseEvidence.destination') }}</p><label class="form-label">{{ t('expenseEvidence.bankName') }}<input v-model="form.destination_bank_name" required maxlength="255" class="input" /></label><label class="form-label">{{ t('expenseEvidence.accountNumber') }}<input v-model="form.destination_account_number" required maxlength="100" class="input" /></label><label class="form-label">{{ t('expenseEvidence.accountName') }}<input v-model="form.destination_account_name" required maxlength="255" class="input" /></label><p class="sm:col-span-3 text-xs text-slate-500">{{ t('expenseEvidence.transferHint') }}</p></div>
+          <p v-if="(mode === 'pay' || form.status === 'paid') && form.method === 'cash'" class="rounded-lg bg-blue-50 p-3 text-sm">{{ t('expenseEvidence.cashHint') }}</p>
           <div v-if="mode === 'pay' || form.status === 'paid'" class="rounded-lg border border-blue-100 bg-blue-50 p-4 space-y-4">
             <p v-if="mode === 'pay'" class="font-semibold">{{ t('expenses.grandTotal') }}: {{ money(selected.total_amount) }}</p>
             <div class="grid sm:grid-cols-2 gap-4"><label class="form-label sm:col-span-2">{{ t('expenses.account') }}<select v-model="form.bank_account_id" required class="input"><option value="">{{ t('expenses.selectAccount') }}</option><option v-for="account in accounts" :key="account.id" :value="account.id">{{ account.bank_name }} · {{ account.account_number }} ({{ money(account.current_balance) }})</option></select></label><label class="form-label">{{ t('expenses.paymentDate') }}<input v-model="form.payment_date" type="date" required class="input" /></label><label class="form-label">{{ t('expenses.method') }}<select v-model="form.method" required class="input"><option v-for="method in methods" :key="method" :value="method">{{ methodLabel(method) }}</option></select></label></div><p class="text-xs text-blue-700">{{ t('expenses.paymentHint') }}</p>
@@ -145,6 +152,7 @@ import { Dialog, DialogPanel, DialogTitle } from '@headlessui/vue';
 import { useAuthStore } from '../../stores/auth';
 import api from '../../services/api';
 import { displayDate, uiLocale } from '../../utils/uiText';
+import { printExpenseCashReceipt } from '../../utils/printExpenseCashReceipt';
 
 const { t } = useI18n();
 const auth = useAuthStore();
@@ -153,7 +161,7 @@ const canWrite = computed(() => ['superadmin','admin','staff','sales'].includes(
 const today = () => { const date = new Date(); return `${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,'0')}-${String(date.getDate()).padStart(2,'0')}`; };
 const newItem = () => ({ expense_category_id: '', description: '', amount: 0, tax_rate: 0 });
 const defaults = () => ({ search: '', status: '', category_id: '', start_date: '', end_date: '', per_page: 15 });
-const newForm = () => ({ expense_date: today(), due_date: '', vendor_name: '', reference: '', status: 'unpaid', notes: '', bank_account_id: '', payment_date: today(), method: 'transfer', items: [newItem()] });
+const newForm = () => ({ expense_date: today(), due_date: '', vendor_name: '', reference: '', status: 'unpaid', notes: '', bank_account_id: '', payment_date: today(), method: 'transfer', destination_bank_name: '', destination_account_number: '', destination_account_name: '', items: [newItem()] });
 const rows = ref({ data: [], summary: {} });
 const filters = ref(defaults());
 const categories = ref([]), accounts = ref([]), selected = ref(null), form = ref(newForm()), files = ref([]);
@@ -200,10 +208,11 @@ function openForm(expense = null) {
   mode.value = expense ? 'edit' : 'create';
 }
 async function openDetail(id) {
+  files.value = [];
   try { selected.value = (await api.get(`/expenses/${id}`)).data; formError.value = ''; mode.value = 'detail'; }
   catch (error) { loadError.value = message(error,'expenses.loadError'); }
 }
-function openPayment() { form.value = newForm(); mode.value = 'pay'; formError.value = ''; }
+function openPayment() { form.value = newForm(); files.value = []; mode.value = 'pay'; formError.value = ''; }
 function chooseFiles(event) {
   const chosen = [...event.target.files];
   if (chosen.length + (selected.value?.files?.length || 0) > 5 || chosen.some(file => file.size > 10*1024*1024 || !/\.(jpe?g|png|webp|pdf)$/i.test(file.name))) {
@@ -222,11 +231,16 @@ async function save() {
   saving.value = true; formError.value = '';
   try {
     let response;
-    if (mode.value === 'pay') response = await api.post(`/expenses/${selected.value.id}/pay`, { bank_account_id: form.value.bank_account_id, payment_date: form.value.payment_date, method: form.value.method });
+    if (mode.value === 'pay') {
+      const data = new FormData();
+      for (const key of ['bank_account_id','payment_date','method','destination_bank_name','destination_account_number','destination_account_name']) data.append(key,form.value[key] || '');
+      files.value.forEach(file => data.append('attachments[]',file));
+      response = await api.post(`/expenses/${selected.value.id}/pay`, data, { headers: { 'Content-Type': 'multipart/form-data' } });
+    }
     else {
       const data = new FormData();
       for (const key of ['expense_date','due_date','vendor_name','reference','status','notes']) data.append(key,form.value[key] || '');
-      if (form.value.status === 'paid') for (const key of ['bank_account_id','payment_date','method']) data.append(key,form.value[key]);
+      if (form.value.status === 'paid') for (const key of ['bank_account_id','payment_date','method','destination_bank_name','destination_account_number','destination_account_name']) data.append(key,form.value[key] || '');
       form.value.items.forEach((item,index) => Object.entries(item).forEach(([key,value]) => data.append(`items[${index}][${key}]`,value ?? '')));
       files.value.forEach(file => data.append('attachments[]',file));
       if (mode.value === 'edit') data.append('_method','PUT');
@@ -256,6 +270,22 @@ async function downloadFile(file) {
     const response = await api.get(`/expenses/${selected.value.id}/attachments/${file.id}`, { responseType: 'blob' });
     const url = URL.createObjectURL(response.data), link = document.createElement('a'); link.href = url; link.download = file.name; document.body.append(link); link.click(); link.remove(); setTimeout(() => URL.revokeObjectURL(url),1000);
   } catch (error) { formError.value = t('expenses.downloadError'); }
+}
+async function uploadEvidence() {
+  if (saving.value || !files.value.length) return;
+  saving.value = true; formError.value = '';
+  try {
+    const data = new FormData(); files.value.forEach(file => data.append('attachments[]', file));
+    selected.value = (await api.post(`/expenses/${selected.value.id}/attachments`, data, { headers: { 'Content-Type': 'multipart/form-data' } })).data;
+    files.value = [];
+  } catch (error) { formError.value = message(error, 'expenses.saveError'); }
+  finally { saving.value = false; }
+}
+async function printCash() {
+  try {
+    const keys = ['cashTitle','number','paidTo','paymentDate','description','amount','subtotal','tax','total','notes','preparedBy','receivedBy','signatureHint','printButton','popup'];
+    await printExpenseCashReceipt(selected.value, Object.fromEntries(keys.map(key => [key, t(`expenseEvidence.${key}`)])), uiLocale());
+  } catch (error) { formError.value = error.message; }
 }
 watch(() => route.query.expense, id => { if (id) openDetail(id); });
 onMounted(() => { loadExpenses(); loadOptions(); if (route.query.expense) openDetail(route.query.expense); });

@@ -142,8 +142,7 @@
                       <span v-else class="px-2 text-gray-500">{{ ['purchase', 'stock'].includes(row.kind) ? t('installation.material') : '-' }}</span>
                     </td>
                     <td class="p-1.5">
-                      <input v-if="quantityKinds.includes(row.kind)" v-model.number="row.quantity" type="number" min="0.001" max="1000000" step="0.001" :aria-label="t('sales.quantity')" class="input min-w-24 text-xs" />
-                      <span v-else class="px-2 text-gray-400">-</span>
+                      <input v-model.number="row.quantity" type="number" min="0.001" max="1000000" step="0.001" :aria-label="t('sales.quantity')" class="input min-w-24 text-xs" />
                     </td>
                     <td class="p-1.5">
                       <input v-if="financialKinds.includes(row.kind)" v-model.number="row.amount" type="number" :min="row.kind === 'stock' ? 0 : 0.01" max="9999999999999.99" step="0.01" :aria-label="t('ui.amount')" class="input min-w-32 text-xs" />
@@ -176,7 +175,7 @@
             <label class="text-sm">{{ t('installation.activity') }}<select v-model="entryForm.kind" name="kind" @change="resetEntryValues" class="input mt-1"><option v-for="kind in kinds" :key="kind" :value="kind" :disabled="report.project.status === 'pending' && kind !== 'request'">{{ t(`installation.kinds.${kind}`) }}</option></select></label>
             <label class="text-sm">{{ t('sales.date') }}<input v-model="entryForm.entry_date" name="entry_date" type="date" required class="input mt-1" /></label>
             <label v-if="['request', 'expense'].includes(entryForm.kind)" class="text-sm">{{ t('installation.category') }}<select v-model="entryForm.category" name="category" required class="input mt-1"><option value="material">{{ t('installation.material') }}</option><option value="service">{{ t('installation.service') }}</option></select></label>
-            <label v-if="quantityKinds.includes(entryForm.kind)" class="text-sm">{{ t('installation.quantityAdded') }}<input v-model.number="entryForm.quantity" name="quantity" type="number" min="0.001" max="1000000" step="0.001" required class="input mt-1" /></label>
+            <label class="text-sm">{{ t('installation.quantityAdded') }}<input v-model.number="entryForm.quantity" name="quantity" type="number" min="0.001" max="1000000" step="0.001" :required="quantityKinds.includes(entryForm.kind)" class="input mt-1" /></label>
             <label v-if="financialKinds.includes(entryForm.kind)" class="text-sm">{{ t(entryForm.kind === 'stock' ? 'installation.stockValue' : 'ui.amount') }}<input v-model.number="entryForm.amount" name="amount" type="number" :min="entryForm.kind === 'stock' ? 0 : 0.01" max="9999999999999.99" step="0.01" required class="input mt-1" /></label>
             <label class="text-sm">{{ t('installation.reference') }}<input v-model="entryForm.reference" name="reference" :required="['purchase', 'stock'].includes(entryForm.kind) && !entryFiles.length" :placeholder="t('installation.referencePlaceholder')" maxlength="255" class="input mt-1" /></label>
             <div class="text-sm sm:col-span-2">
@@ -254,7 +253,7 @@ const isImportedEntryValid = row => {
   if (report.value?.project.status === 'pending' && row.kind !== 'request') return false;
   if (!/^\d{4}-\d{2}-\d{2}$/.test(String(row.entry_date || ''))) return false;
   if (['request', 'expense'].includes(row.kind) && !['material', 'service'].includes(row.category)) return false;
-  if (quantityKinds.includes(row.kind)) {
+  if (quantityKinds.includes(row.kind) || (row.quantity !== '' && row.quantity != null)) {
     const qty = Number(row.quantity);
     if (row.quantity === '' || !Number.isFinite(qty) || qty < 0.001 || qty > 1000000) return false;
   }
@@ -383,7 +382,7 @@ const saveImportedEntries = () => mutate(async () => {
     kind: row.kind,
     category: ['request', 'expense'].includes(row.kind) ? row.category : (['purchase', 'stock'].includes(row.kind) ? 'material' : null),
     entry_date: row.entry_date,
-    quantity: quantityKinds.includes(row.kind) ? Math.round(Number(row.quantity) * 1000) / 1000 : null,
+    quantity: row.quantity !== '' && row.quantity != null ? Math.round(Number(row.quantity) * 1000) / 1000 : null,
     amount: financialKinds.includes(row.kind) ? Math.round(Number(row.amount) * 100) / 100 : null,
     reference: String(row.reference || '').trim() || null,
     notes: String(row.notes || '').trim() || null,
@@ -416,7 +415,7 @@ const removeEntryFile = idx => {
 };
 const saveEntry = () => mutate(async () => {
   const data = { ...entryForm.value };
-  if (!quantityKinds.includes(data.kind)) delete data.quantity;
+  if (!quantityKinds.includes(data.kind) && (data.quantity === '' || data.quantity == null)) delete data.quantity;
   if (!financialKinds.includes(data.kind)) delete data.amount;
   if (entryFiles.value.length) {
     const formData = new FormData();

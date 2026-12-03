@@ -1,39 +1,39 @@
 <template>
-  <div class="space-y-6">
+  <div class="space-y-6" :class="{ 'form-page': formPage }">
     <!-- Header -->
     <div class="flex flex-wrap justify-between items-center gap-3">
       <div>
-        <h2 class="text-2xl font-bold bg-gradient-to-r from-blue-600 to-indigo-600 bg-clip-text text-transparent">
+        <h2 class="text-2xl font-bold bg-linear-to-r from-blue-600 to-indigo-600 bg-clip-text text-transparent">
           {{ $t('labels.stock_transfer') }}
         </h2>
         <p class="text-sm text-gray-600 mt-1">{{ $t('ui.transferProductsBetweenWarehouses') }}</p>
       </div>
       <button
-        @click="showModal = true; resetForm()"
-        class="px-6 py-3 bg-gradient-to-r from-blue-600 to-indigo-600 text-white rounded-lg hover:from-blue-700 hover:to-indigo-700 transition-all duration-200 shadow-md hover:shadow-lg font-medium">
+        @click="openFormPage()"
+        class="px-6 py-3 bg-linear-to-r from-blue-600 to-indigo-600 text-white rounded-lg hover:from-blue-700 hover:to-indigo-700 transition-all duration-200 shadow-md hover:shadow-lg font-medium">
         {{ $t('ui.newTransfer') }}
       </button>
     </div>
 
     <!-- Statistics Cards -->
     <div class="grid grid-cols-1 md:grid-cols-5 gap-4">
-      <div class="card p-4 bg-gradient-to-br from-gray-50 to-gray-100">
+      <div class="card p-4 bg-linear-to-br from-gray-50 to-gray-100">
         <p class="text-xs text-gray-500 uppercase">{{ $t('sales.total') }}</p>
         <p class="text-2xl font-bold text-gray-700">{{ stats.total_transfers || 0 }}</p>
       </div>
-      <div class="card p-4 bg-gradient-to-br from-yellow-50 to-amber-50">
+      <div class="card p-4 bg-linear-to-br from-yellow-50 to-amber-50">
         <p class="text-xs text-gray-500 uppercase">{{ $t('labels.pending') }}</p>
         <p class="text-2xl font-bold text-yellow-600">{{ stats.pending || 0 }}</p>
       </div>
-      <div class="card p-4 bg-gradient-to-br from-blue-50 to-indigo-50">
+      <div class="card p-4 bg-linear-to-br from-blue-50 to-indigo-50">
         <p class="text-xs text-gray-500 uppercase">{{ $t('labels.in_transit') }}</p>
         <p class="text-2xl font-bold text-blue-600">{{ stats.in_transit || 0 }}</p>
       </div>
-      <div class="card p-4 bg-gradient-to-br from-green-50 to-emerald-50">
+      <div class="card p-4 bg-linear-to-br from-green-50 to-emerald-50">
         <p class="text-xs text-gray-500 uppercase">{{ $t('labels.completed') }}</p>
         <p class="text-2xl font-bold text-green-600">{{ stats.completed || 0 }}</p>
       </div>
-      <div class="card p-4 bg-gradient-to-br from-red-50 to-rose-50">
+      <div class="card p-4 bg-linear-to-br from-red-50 to-rose-50">
         <p class="text-xs text-gray-500 uppercase">{{ $t('labels.cancelled') }}</p>
         <p class="text-2xl font-bold text-red-600">{{ stats.cancelled || 0 }}</p>
       </div>
@@ -137,9 +137,12 @@
     </div>
 
     <!-- Create Transfer Modal -->
-    <div v-if="showModal" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
-      <div class="bg-white rounded-xl p-6 w-full max-w-lg">
-        <h3 class="text-2xl font-bold mb-6">{{ $t('ui.newStockTransfer') }}</h3>
+    <div v-if="showModal" class="tab-form" :class="formPage ? 'mx-auto py-4 sm:py-8' : 'fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4'" @click.self="closeFormPage">
+      <div class="bg-white rounded-xl p-5 sm:p-6 w-full overflow-y-auto shadow-md" :class="formPage ? '' : 'max-w-2xl max-h-[90dvh]'">
+        <div class="flex items-center justify-between mb-4">
+          <h3 class="text-xl font-bold text-gray-900">{{ $t('ui.newStockTransfer') }}</h3>
+          <button type="button" @click="closeFormPage" class="text-gray-400 hover:text-gray-600 text-3xl leading-none">&times;</button>
+        </div>
         
         <form @submit.prevent="saveTransfer" class="space-y-4">
           <div>
@@ -181,7 +184,7 @@
           <div v-if="error" class="bg-red-50 text-red-600 p-3 rounded-lg text-sm">{{ $ui(error) }}</div>
 
           <div class="flex justify-end space-x-3 pt-4 border-t">
-            <button type="button" @click="showModal = false" class="btn-secondary">{{ $t('common.cancel') }}</button>
+            <button type="button" @click="closeFormPage" class="btn-secondary">{{ $t('common.cancel') }}</button>
             <button type="submit" :disabled="saving" class="btn-primary">{{ saving ? $t('ui.creating') : $t('ui.createTransfer') }}</button>
           </div>
         </form>
@@ -249,8 +252,12 @@
 <script setup>
 import { uiText, uiLocale } from '../../utils/uiText';
 
-import { ref, computed, onMounted } from 'vue';
+import { ref, computed, onMounted, onBeforeUnmount } from 'vue';
+import { useRoute } from 'vue-router';
 import api from '../../services/api';
+
+const route = useRoute();
+const formPage = computed(() => ['1', 'true'].includes(route.query.create));
 
 const transfers = ref({ data: [] });
 const warehouses = ref([]);
@@ -278,6 +285,7 @@ const availableDestinations = computed(() => {
 });
 
 const loadTransfers = async (page = 1) => {
+  if (typeof page !== 'number') page = 1;
   loading.value = true;
   try {
     const response = await api.get('/stock-transfers', { params: { page, ...filters.value } });
@@ -344,6 +352,32 @@ const loadSourceStock = async () => {
   }
 };
 
+const openFormPage = () => {
+  window.open('/dashboard/stock-transfers?create=1', '_blank');
+};
+
+const closeFormPage = () => {
+  if (!formPage.value) {
+    showModal.value = false;
+    return;
+  }
+  if (window.opener) {
+    window.close();
+    window.setTimeout(() => {
+      if (!window.closed) window.location.replace('/dashboard/stock-transfers');
+    }, 100);
+    return;
+  }
+  window.location.replace('/dashboard/stock-transfers');
+};
+
+const onListUpdated = (event) => {
+  if (event.origin === window.location.origin && event.data?.type === 'admin-data-saved' && event.data.resource === 'stock-transfers') {
+    loadTransfers();
+    loadStats();
+  }
+};
+
 const resetForm = () => {
   form.value = { from_warehouse_id: '', to_warehouse_id: '', product_id: '', quantity: 1, notes: '' };
   error.value = '';
@@ -354,6 +388,13 @@ const saveTransfer = async () => {
   error.value = '';
   try {
     await api.post('/stock-transfers', form.value);
+    if (formPage.value) {
+      if (window.opener) {
+        window.opener.postMessage({ type: 'admin-data-saved', resource: 'stock-transfers' }, window.location.origin);
+      }
+      closeFormPage();
+      return;
+    }
     showModal.value = false;
     loadTransfers();
     loadStats();
@@ -423,8 +464,22 @@ const getStatusBadge = (status) => {
 };
 
 onMounted(() => {
-  loadTransfers();
+  window.addEventListener('message', onListUpdated);
   loadWarehouses();
+  if (formPage.value) {
+    resetForm();
+    showModal.value = true;
+    return;
+  }
+  loadTransfers();
   loadStats();
 });
+
+onBeforeUnmount(() => window.removeEventListener('message', onListUpdated));
 </script>
+
+<style scoped>
+.form-page > :not(.tab-form) {
+  display: none !important;
+}
+</style>

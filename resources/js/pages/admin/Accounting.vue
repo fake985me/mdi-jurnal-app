@@ -130,7 +130,9 @@
                 v-if="payment.payable_type_label !== 'expense'" @click="editPayment(payment)"
                 class="text-blue-600 hover:text-blue-900 font-medium"
               >{{ $t('sales.actions') }}</button>
-              <router-link v-else :to="{ name: 'Expenses', query: { expense: payment.payable_id } }" class="text-blue-600">{{ $t('expenses.manage') }}</router-link>
+              <button v-if="payment.status === 'paid' && ['dp', 'termin'].includes(payment.payment_type) && payment.payment_balance?.settlement_amount > 0"
+                @click="editPayment(payment, true)" class="text-green-700 hover:text-green-900 font-medium">{{ $t('paymentPlan.settle') }}</button>
+              <router-link v-if="payment.payable_type_label === 'expense'" :to="{ name: 'Expenses', query: { expense: payment.payable_id } }" class="text-blue-600">{{ $t('expenses.manage') }}</router-link>
             </td>
           </tr>
           <tr v-if="!payments.data?.length && !loading">
@@ -160,24 +162,42 @@
 
     <!-- Edit Payment Modal -->
     <div v-if="showEditModal" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4 animate-fade-in">
-      <div class="bg-white rounded-xl p-6 w-full max-w-lg shadow-2xl">
-        <h3 class="text-xl font-bold mb-4 text-gray-900">{{ $t('ui.editPayment') }}</h3>
+      <div class="bg-white rounded-xl p-6 w-full max-w-2xl max-h-[90dvh] overflow-y-auto shadow-2xl">
+        <h3 class="text-xl font-bold mb-4 text-gray-900">{{ $t(isSettlement ? 'paymentPlan.settle' : 'ui.editPayment') }}</h3>
         <p class="text-sm text-gray-500 mb-4">{{ editForm.payable_reference }}</p>
+        <div v-if="paymentBalance?.total != null" class="mb-4 grid grid-cols-3 gap-3 rounded-lg bg-gray-50 p-3 text-sm">
+          <div>{{ $t('paymentPlan.total') }}<strong class="block">{{ formatCurrency(paymentBalance.total) }}</strong></div>
+          <div>{{ $t('paymentPlan.paid') }}<strong class="block">{{ formatCurrency(paymentBalance.paid) }}</strong></div>
+          <div>{{ $t('paymentPlan.remainingAfter') }}<strong class="block">{{ formatCurrency(remainingAfterPayment) }}</strong></div>
+        </div>
+        <p v-if="isSettlement" class="mb-4 rounded-lg bg-blue-50 p-3 text-sm text-blue-800">{{ $t('paymentPlan.settleHint') }}</p>
+        <p v-if="paymentBalance?.existing_down_payment" class="mb-4 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">{{ $t('paymentPlan.existingDp') }} <button type="button" @click="editPayment({ id: paymentBalance.existing_down_payment.id })" class="underline font-semibold">{{ $t('paymentPlan.openDp') }}</button></p>
 
         <form @submit.prevent="savePayment" class="space-y-4">
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label class="block text-sm font-medium text-gray-700 mb-1">{{ $t('ui.payType') }}</label>
-              <select v-model="editForm.payment_type" class="input">
-                <option value="dp">DP</option>
+              <select v-model="editForm.payment_type" @change="onPaymentTypeChange" class="input" :aria-label="$t('ui.payType')">
+                <option value="dp" :disabled="!!paymentBalance?.existing_down_payment">DP</option>
                 <option value="termin">{{ $t('labels.installment') }}</option>
-                <option value="full">{{ $t('labels.full') }}</option>
+                <option value="full">{{ $t(canSettle ? 'paymentPlan.settle' : 'labels.full') }}</option>
                 <option value="sharing_profit">{{ $t('ui.sharingProfit') }}</option>
               </select>
             </div>
             <div>
               <label class="block text-sm font-medium text-gray-700 mb-1">{{ $t('ui.amount') }}</label>
-              <input v-model.number="editForm.amount" type="number" min="0.01" step="0.01" class="input" />
+              <input v-model.number="editForm.amount" type="number" min="0.01" :readonly="isSettlement" :max="isSettlement ? paymentBalance?.settlement_amount : (paymentBalance?.available ?? undefined)" step="0.01" required class="input" :aria-label="$t('ui.amount')" />
+            </div>
+            <div v-if="editForm.payment_type === 'dp' && paymentBalance?.total > 0" class="sm:col-span-2 rounded-lg border border-blue-100 bg-blue-50 p-3 space-y-2">
+              <label class="block text-sm font-medium" for="dp-input-mode">{{ $t('paymentPlan.dpInput') }}</label>
+              <select id="dp-input-mode" v-model="dpInputMode" class="input">
+                <option value="amount">{{ $t('paymentPlan.nominal') }}</option>
+                <option value="percentage">{{ $t('paymentPlan.percentage') }}</option>
+              </select>
+              <label v-if="dpInputMode === 'percentage'" class="block text-sm">{{ $t('paymentPlan.percentage') }}
+                <input v-model.number="dpPercentage" type="number" min="0.01" max="100" step="0.01" required class="input mt-1" aria-label="DP (%)" />
+              </label>
+              <p class="text-xs text-gray-600">{{ $t('paymentPlan.hint') }}</p>
             </div>
             <div>
               <label class="block text-sm font-medium text-gray-700 mb-1">{{ $t('ui.paymentDate') }}</label>
@@ -189,7 +209,7 @@
             </div>
             <div>
               <label class="block text-sm font-medium text-gray-700 mb-1">{{ $t('projectInvestment.materials.status') }}</label>
-              <select v-model="editForm.status" class="input">
+              <select v-model="editForm.status" :disabled="isSettlement" class="input">
                 <option value="unpaid">{{ $t('labels.unpaid') }}</option>
                 <option value="paid">{{ $t('labels.paid') }}</option>
                 <option value="cancelled">{{ $t('labels.cancelled') }}</option>
@@ -240,7 +260,7 @@
 
           <div class="flex justify-end space-x-3 pt-4 border-t">
             <button type="button" @click="showEditModal = false" class="btn-secondary">{{ $t('common.cancel') }}</button>
-            <button type="submit" :disabled="saving" class="btn-primary">
+            <button type="submit" :disabled="saving || loadingPayment" class="btn-primary">
               {{ saving ? $t('sales.saving') : $t('ui.saveChanges') }}
             </button>
           </div>
@@ -270,6 +290,31 @@ const saving = ref(false);
 const showEditModal = ref(false);
 const editError = ref('');
 const editingId = ref(null);
+const paymentBalance = ref(null);
+const originalPaidAmount = ref(0);
+const originalPaymentType = ref('');
+const canSettle = computed(() => originalPaidAmount.value > 0 && ['dp', 'termin'].includes(originalPaymentType.value));
+const isSettlement = computed(() => canSettle.value && editForm.value.payment_type === 'full');
+const dpInputMode = ref('amount');
+const loadingPayment = ref(false);
+const dpPercentage = computed({
+  get: () => paymentBalance.value?.total > 0 ? Math.round(Number(editForm.value.amount) / paymentBalance.value.total * 10000) / 100 : 0,
+  set: value => { editForm.value.amount = Math.round(Number(paymentBalance.value?.total || 0) * Number(value || 0)) / 100; },
+});
+const remainingAfterPayment = computed(() => Math.max(0, Math.round((Number(paymentBalance.value?.total || 0)
+  - Number(paymentBalance.value?.paid || 0) + (isSettlement.value ? 0 : originalPaidAmount.value)
+  - (editForm.value.status === 'paid' ? Number(editForm.value.amount || 0) : 0)) * 100) / 100));
+const onPaymentTypeChange = () => {
+  if (isSettlement.value) {
+    editForm.value.amount = paymentBalance.value?.settlement_amount || 0;
+    editForm.value.status = 'paid';
+    editForm.value.payment_date = new Date().toLocaleDateString('en-CA');
+  } else if (canSettle.value && editForm.value.payment_type === originalPaymentType.value) {
+    editForm.value.amount = originalPaidAmount.value;
+  } else if (editForm.value.payment_type === 'full' && paymentBalance.value?.available != null) {
+    editForm.value.amount = paymentBalance.value.available;
+  }
+};
 
 const filters = ref({
   search: '',
@@ -403,7 +448,21 @@ const cancelPayment = async (payment) => {
   }
 };
 
-const editPayment = (payment) => {
+const editPayment = async (payment, settle = false) => {
+  loadingPayment.value = true;
+  editError.value = '';
+  try {
+    payment = (await api.get(`/payments/${payment.id}`)).data;
+  } catch (err) {
+    alert(err.response?.data?.message || uiText('paymentPlan.loadError'));
+    loadingPayment.value = false;
+    return;
+  }
+  loadingPayment.value = false;
+  paymentBalance.value = payment.payment_balance || null;
+  originalPaidAmount.value = payment.status === 'paid' ? Number(payment.amount) : 0;
+  originalPaymentType.value = payment.payment_type;
+  dpInputMode.value = 'amount';
   editingId.value = payment.id;
   editForm.value = {
     payment_type: payment.payment_type || 'full',
@@ -419,14 +478,23 @@ const editPayment = (payment) => {
   };
   editError.value = '';
   showEditModal.value = true;
+  if (settle) {
+    editForm.value.payment_type = 'full';
+    onPaymentTypeChange();
+  }
 };
 
 const savePayment = async () => {
+  if (saving.value || loadingPayment.value) return;
   saving.value = true;
   editError.value = '';
   try {
     const { payable_reference, ...payload } = editForm.value;
-    await api.put(`/payments/${editingId.value}`, payload);
+    if (isSettlement.value) {
+      await api.post(`/payments/${editingId.value}/settle`, payload);
+    } else {
+      await api.put(`/payments/${editingId.value}`, payload);
+    }
     showEditModal.value = false;
     loadPayments(payments.value.current_page);
     loadSummary();

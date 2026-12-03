@@ -118,6 +118,7 @@ Route::middleware(['auth:sanctum', \App\Http\Middleware\AuthorizeInternalApi::cl
     Route::get('/expense-categories', [App\Http\Controllers\Api\ExpenseController::class, 'categories']);
     Route::post('/expense-categories', [App\Http\Controllers\Api\ExpenseController::class, 'storeCategory']);
     Route::post('/expenses/{expense}/pay', [App\Http\Controllers\Api\ExpenseController::class, 'pay']);
+    Route::post('/expenses/{expense}/attachments', [App\Http\Controllers\Api\ExpenseController::class, 'uploadAttachments']);
     Route::post('/expenses/{expense}/cancel', [App\Http\Controllers\Api\ExpenseController::class, 'cancel']);
     Route::get('/expenses/{expense}/attachments/{attachment}', [App\Http\Controllers\Api\ExpenseController::class, 'attachment']);
     Route::apiResource('expenses', App\Http\Controllers\Api\ExpenseController::class);
@@ -286,6 +287,7 @@ Route::middleware(['auth:sanctum', \App\Http\Middleware\AuthorizeInternalApi::cl
 
     // Payments
     Route::get('/payments/summary', [App\Http\Controllers\Api\PaymentController::class, 'summary']);
+    Route::post('/payments/{payment}/settle', [App\Http\Controllers\Api\PaymentController::class, 'settle']);
     Route::apiResource('payments', App\Http\Controllers\Api\PaymentController::class);
 
     // Deliveries

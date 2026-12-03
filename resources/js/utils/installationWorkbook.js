@@ -1,7 +1,6 @@
 import * as XLSX from 'xlsx';
 
 const VALID_KINDS = ['request', 'purchase', 'stock', 'delivery', 'installation', 'testing', 'expense'];
-const QUANTITY_KINDS = ['purchase', 'stock', 'delivery', 'installation', 'testing'];
 const FINANCIAL_KINDS = ['request', 'purchase', 'stock', 'expense'];
 
 const KIND_ALIASES = {
@@ -127,11 +126,11 @@ function readStandardBudgetSheet(sheet) {
       else if (['quantity', 'qty', 'volume', 'rencana volume', 'jumlah'].includes(key)) map.quantity = idx;
       else if (['material cost', 'material_cost', 'modal material / satuan', 'modal material'].includes(key)) map.material_cost = idx;
       else if (['service cost', 'service_cost', 'labor cost', 'modal jasa / satuan', 'modal jasa'].includes(key)) map.service_cost = idx;
-      else if (['material price', 'material_price', 'harga jual material / satuan', 'harga jual material'].includes(key)) map.material_price = idx;
-      else if (['service price', 'service_price', 'labor price', 'harga jual jasa / satuan', 'harga jual jasa'].includes(key)) map.service_price = idx;
+      else if (['material price', 'material_price', 'harga jual material / satuan', 'harga jual material', 'jual material / satuan', 'jual material'].includes(key)) map.material_price = idx;
+      else if (['service price', 'service_price', 'labor price', 'harga jual jasa / satuan', 'harga jual jasa', 'jual jasa / satuan', 'jual jasa'].includes(key)) map.service_price = idx;
       else if (['notes', 'catatan', 'keterangan'].includes(key)) map.notes = idx;
     });
-    if (map.name !== undefined && map.unit !== undefined && map.quantity !== undefined && map.kind === undefined) {
+    if (['name', 'unit', 'quantity', 'material_cost', 'service_cost', 'material_price', 'service_price'].every(key => map[key] !== undefined)) {
       headerMap = map;
       headerRowIdx = r;
       break;
@@ -167,8 +166,18 @@ export function readInstallationBudget(data) {
     throw new Error('unsupported');
   }
   const workbook = XLSX.read(data, { type: 'array' });
+  // A sheet named RAB can use either layout. Explicit column headers take priority.
+  for (const sheetName of workbook.SheetNames || []) {
+    const candidate = workbook.Sheets[sheetName];
+    if (!candidate || !candidate['!ref']) continue;
+    const lines = readStandardBudgetSheet(candidate);
+    if (lines) {
+      if (!lines.length || lines.length > 5000) throw new Error('unsupported');
+      return lines;
+    }
+  }
   const rabSheet = workbook.Sheets.RAB;
-  if (rabSheet && rabSheet['!ref'] && String(rabSheet.D3?.v || '').trim() === 'Item Material') {
+  if (rabSheet && rabSheet['!ref'] && XLSX.utils.decode_range(rabSheet['!ref']).e.c >= 20 && String(rabSheet.D3?.v || '').trim() === 'Item Material') {
     const lines = [];
     const lastRow = Math.min(XLSX.utils.decode_range(rabSheet['!ref']).e.r + 1, 50000);
     for (let row = 6; row <= lastRow; row++) {
@@ -199,15 +208,6 @@ export function readInstallationBudget(data) {
     return lines;
   }
 
-  for (const sheetName of workbook.SheetNames || []) {
-    const candidate = workbook.Sheets[sheetName];
-    if (!candidate || !candidate['!ref']) continue;
-    const lines = readStandardBudgetSheet(candidate);
-    if (lines) {
-      if (!lines.length || lines.length > 5000) throw new Error('unsupported');
-      return lines;
-    }
-  }
   throw new Error('unsupported');
 }
 
@@ -303,13 +303,13 @@ export function buildInstallationEntriesTemplateWorkbook({
     ['Catatan Penting:', 'Baris pada sheet Activities yang kolom Quantity, Amount, Reference, dan Notes-nya dikosongkan akan dilewati otomatis. Anda dapat menggandakan baris untuk mencatat beberapa aktivitas sekaligus (maks. 5.000 baris, maks. ukuran file 60 MB).'],
     [],
     ['Kode Activity (Kolom Activity)', 'Nama Aktivitas (ID / EN)', 'Cost Category', 'Quantity', 'Amount', 'Reference'],
-    ['request', 'Pengajuan dana / Funding request', 'material / service (Wajib)', 'Kosongkan', 'Wajib (> 0)', 'Opsional'],
+    ['request', 'Pengajuan dana / Funding request', 'material / service (Wajib)', 'Opsional (jumlah pengajuan)', 'Wajib (> 0)', 'Opsional'],
     ['purchase', 'Realisasi pembelian material / Actual material purchase', 'Otomatis material', 'Wajib (> 0)', 'Wajib (> 0)', 'Wajib (No. PO/Nota)'],
     ['stock', 'Pemakaian stok kantor / Office stock usage', 'Otomatis material', 'Wajib (> 0)', 'Wajib (>= 0)', 'Wajib (No. Dokumen)'],
     ['delivery', 'Material sampai lokasi / Materials at site', 'Kosongkan', 'Wajib (> 0)', 'Kosongkan', 'Opsional (No. SJ)'],
     ['installation', 'Pemasangan selesai / Installation completed', 'Kosongkan', 'Wajib (> 0)', 'Kosongkan', 'Opsional'],
     ['testing', 'Lulus pengujian / Testing passed', 'Kosongkan', 'Wajib (> 0)', 'Kosongkan', 'Opsional (No. BAST/Uji)'],
-    ['expense', 'Biaya aktual material / jasa / Actual material / labor expense', 'material / service (Wajib)', 'Kosongkan', 'Wajib (> 0)', 'Opsional'],
+    ['expense', 'Biaya aktual material / jasa / Actual material / labor expense', 'material / service (Wajib)', 'Opsional (jumlah biaya)', 'Wajib (> 0)', 'Opsional'],
     [],
     ['Daftar Baris RAB Proyek Ini (Referensi Line ID & Nama Item)'],
     ['Line ID', 'Material / Work', 'Unit', 'Planned Qty', 'Material Cost / Unit', 'Service Cost / Unit'],
@@ -437,7 +437,7 @@ export function readInstallationEntries(data, lines = [], fallbackDate = '') {
       kind_unrecognized: Boolean(kindKey && !kind),
       entry_date: normalizeExcelDate(rawDate, defaultDate),
       category: ['purchase', 'stock'].includes(kind) ? 'material' : category,
-      quantity: QUANTITY_KINDS.includes(kind) ? (parsedQty ?? '') : 0,
+      quantity: parsedQty ?? '',
       amount: FINANCIAL_KINDS.includes(kind) ? (parsedAmt ?? '') : 0,
       reference: normText(rawReference),
       notes: normText(rawNotes),

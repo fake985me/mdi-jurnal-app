@@ -60,7 +60,7 @@
                 <p class="text-sm font-semibold text-gray-900">{{ delivery.number || '-' }}</p>
                 <p class="text-xs text-gray-500">{{ $label(delivery.type) }}</p>
                 <router-link v-for="previous in delivery.previous_groups || []" :key="previous.id" :to="{name: 'DeliveryGroup', params: {id: previous.id}}" class="block text-xs text-indigo-600">{{ $t('deliveryGroup.previous') }}: {{ previous.number }}</router-link>
-                <p v-for="(item, index) in delivery.items" :key="index" class="text-xs text-gray-500">{{ item.product || $t('ui.productDeleted') }} &times; {{ item.quantity }}</p>
+                <p v-for="(item, index) in delivery.items" :key="index" class="text-xs text-gray-500">{{ item.product || $t('ui.productDeleted') }} &times; {{ item.quantity }} {{ item.unit || '' }}</p>
               </td>
               <td class="px-6 py-4">
                 <p class="text-sm font-medium text-gray-900">{{ delivery.party || '-' }}</p>

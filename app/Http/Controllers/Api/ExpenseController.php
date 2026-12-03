@@ -53,7 +53,34 @@ class ExpenseController extends Controller
     private function paymentRules(): array
     {
         return ['bank_account_id' => ['required', Rule::exists('bank_accounts', 'id')->where('is_active', true)->where('currency', 'IDR')],
-            'payment_date' => 'required|date', 'method' => 'required|in:cash,transfer,debit,credit,other'];
+            'payment_date' => 'required|date', 'method' => 'required|in:cash,transfer,debit,credit,other',
+            'destination_bank_name' => 'required_if:method,transfer|nullable|string|max:255',
+            'destination_account_number' => 'required_if:method,transfer|nullable|string|max:100',
+            'destination_account_name' => 'required_if:method,transfer|nullable|string|max:255'];
+    }
+
+    private function destination(array $data): array
+    {
+        return collect(['destination_bank_name', 'destination_account_number', 'destination_account_name'])
+            ->mapWithKeys(fn ($key) => [$key => ($data['method'] ?? null) === 'transfer' ? ($data[$key] ?? null) : null])->all();
+    }
+
+    private function attachmentRules(): array
+    {
+        return ['attachments' => 'nullable|array|max:5', 'attachments.*' => 'required|file|mimes:jpg,jpeg,png,webp,pdf|max:10240'];
+    }
+
+    private function saveAttachments(Expense $expense, Request $request, array &$paths): void
+    {
+        $files = $expense->attachments ?? [];
+        abort_if(count($files) + count($request->file('attachments', [])) > 5, 422, 'Maximum 5 attachments per expense.');
+        foreach ($request->file('attachments', []) as $file) {
+            $path = $file->store('expense-receipts/'.$expense->id, 'local');
+            throw_unless($path, new \RuntimeException('Unable to save receipt.'));
+            $paths[] = $path;
+            $files[] = ['id' => (string) Str::uuid(), 'path' => $path, 'name' => $file->getClientOriginalName(), 'size' => $file->getSize()];
+        }
+        $expense->update(['attachments' => $files]);
     }
 
     private function save(Request $request, ?Expense $expense = null)
@@ -66,7 +93,7 @@ class ExpenseController extends Controller
             'items.*' => 'array:expense_category_id,description,amount,tax_rate',
             'items.*.description' => 'nullable|string|max:1000', 'items.*.amount' => 'required|numeric|min:0.01|max:9999999999.99|decimal:0,2',
             'items.*.tax_rate' => 'required|numeric|min:0|max:100|decimal:0,2',
-            'attachments' => 'nullable|array|max:5', 'attachments.*' => 'required|file|mimes:jpg,jpeg,png,webp,pdf|max:10240',
+            ...$this->attachmentRules(),
             ...($request->status === 'paid' ? $this->paymentRules() : []),
         ]);
         $paths = [];
@@ -83,19 +110,12 @@ class ExpenseController extends Controller
                 });
                 $fields = collect($data)->only(['expense_date', 'due_date', 'vendor_name', 'reference', 'notes', 'status'])->all();
                 $fields += ['subtotal' => $items->sum('amount'), 'tax_amount' => $items->sum('tax_amount'), 'total_amount' => $items->sum('total')];
+                $fields += $this->destination($data);
                 if (!$expense) $expense = Expense::create($fields + [
                     'expense_number' => 'EXP-'.now()->format('Ymd').'-'.strtoupper(Str::random(8)), 'user_id' => auth()->id(),
                 ]);
                 else $expense->update($fields);
-                $files = $expense->attachments ?? [];
-                abort_if(count($files) + count($request->file('attachments', [])) > 5, 422, 'Maximum 5 attachments per expense.');
-                foreach ($request->file('attachments', []) as $file) {
-                    $path = $file->store('expense-receipts/'.$expense->id, 'local');
-                    throw_unless($path, new \RuntimeException('Unable to save receipt.'));
-                    $paths[] = $path;
-                    $files[] = ['id' => (string) Str::uuid(), 'path' => $path, 'name' => $file->getClientOriginalName(), 'size' => $file->getSize()];
-                }
-                $expense->update(['attachments' => $files]);
+                $this->saveAttachments($expense, $request, $paths);
                 $expense->items()->delete();
                 $expense->items()->createMany($items->all());
                 $expense->payment()->updateOrCreate([], [
@@ -115,15 +135,40 @@ class ExpenseController extends Controller
 
     public function pay(Request $request, Expense $expense)
     {
-        $data = $request->validate($this->paymentRules());
-        return DB::transaction(function () use ($data, $expense) {
-            $expense = Expense::lockForUpdate()->findOrFail($expense->id);
-            abort_unless($expense->status === 'unpaid', 422, 'Expense is already paid or cancelled.');
-            $expense->payment()->updateOrCreate([], $data + ['status' => 'paid', 'amount' => $expense->total_amount,
-                'tax_amount' => $expense->tax_amount, 'payment_type' => 'full', 'reference_number' => $expense->expense_number, 'user_id' => auth()->id()]);
-            $expense->update(['status' => 'paid']);
-            return response()->json($expense->fresh(self::RELATIONS));
-        });
+        $data = $request->validate($this->paymentRules() + $this->attachmentRules());
+        $paths = [];
+        try {
+            return DB::transaction(function () use ($data, $expense, $request, &$paths) {
+                $expense = Expense::lockForUpdate()->findOrFail($expense->id);
+                abort_unless($expense->status === 'unpaid', 422, 'Expense is already paid or cancelled.');
+                $paymentData = collect($data)->only(['bank_account_id', 'payment_date', 'method'])->all();
+                $expense->payment()->updateOrCreate([], $paymentData + ['status' => 'paid', 'amount' => $expense->total_amount,
+                    'tax_amount' => $expense->tax_amount, 'payment_type' => 'full', 'reference_number' => $expense->expense_number, 'user_id' => auth()->id()]);
+                $expense->update(['status' => 'paid'] + $this->destination($data));
+                $this->saveAttachments($expense, $request, $paths);
+                return response()->json($expense->fresh(self::RELATIONS));
+            });
+        } catch (\Throwable $error) {
+            Storage::disk('local')->delete($paths);
+            throw $error;
+        }
+    }
+
+    public function uploadAttachments(Request $request, Expense $expense)
+    {
+        $request->validate(['attachments' => 'required|array|min:1|max:5'] + $this->attachmentRules());
+        $paths = [];
+        try {
+            return DB::transaction(function () use ($request, $expense, &$paths) {
+                $expense = Expense::lockForUpdate()->findOrFail($expense->id);
+                abort_if($expense->status === 'cancelled', 422, 'Cancelled expenses cannot receive new evidence.');
+                $this->saveAttachments($expense, $request, $paths);
+                return response()->json($expense->fresh(self::RELATIONS));
+            });
+        } catch (\Throwable $error) {
+            Storage::disk('local')->delete($paths);
+            throw $error;
+        }
     }
 
     public function cancel(Expense $expense)

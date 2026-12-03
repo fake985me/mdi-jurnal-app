@@ -1,16 +1,16 @@
 <template>
-  <div class="space-y-6">
+  <div class="space-y-6" :class="{ 'form-page': formPage }">
     <!-- Header -->
     <div class="flex flex-wrap justify-between items-center gap-3">
       <div>
-        <h2 class="text-2xl font-bold bg-gradient-to-r from-amber-600 to-orange-600 bg-clip-text text-transparent">
+        <h2 class="text-2xl font-bold bg-linear-to-r from-amber-600 to-orange-600 bg-clip-text text-transparent">
           {{ $t('pageTitles.Suppliers') }}
         </h2>
         <p class="text-sm text-gray-600 mt-1">{{ $t('ui.manageSupplierContactsAndPurchaseRelationships') }}</p>
       </div>
       <button
-        @click="openCreateModal"
-        class="px-6 py-3 bg-gradient-to-r from-amber-600 to-orange-600 text-white rounded-lg hover:from-amber-700 hover:to-orange-700 transition-all duration-200 shadow-md hover:shadow-lg font-medium"
+        @click="openFormPage()"
+        class="px-6 py-3 bg-linear-to-r from-amber-600 to-orange-600 text-white rounded-lg hover:from-amber-700 hover:to-orange-700 transition-all duration-200 shadow-md hover:shadow-lg font-medium"
       >
         {{ $t('ui.addSupplier') }}
       </button>
@@ -18,19 +18,19 @@
 
     <!-- Summary Cards -->
     <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
-      <div class="card p-4 bg-gradient-to-br from-amber-50 to-amber-100 border border-amber-200">
+      <div class="card p-4 bg-linear-to-r from-amber-50 to-amber-100 border border-amber-200">
         <p class="text-sm text-amber-600 font-medium">{{ $t('ui.totalSuppliers') }}</p>
         <p class="text-2xl font-bold text-amber-800">{{ summary.total_suppliers }}</p>
       </div>
-      <div class="card p-4 bg-gradient-to-br from-green-50 to-green-100 border border-green-200">
+      <div class="card p-4 bg-linear-to-r from-green-50 to-green-100 border border-green-200">
         <p class="text-sm text-green-600 font-medium">{{ $t('labels.active') }}</p>
         <p class="text-2xl font-bold text-green-800">{{ summary.active_suppliers }}</p>
       </div>
-      <div class="card p-4 bg-gradient-to-br from-blue-50 to-blue-100 border border-blue-200">
+      <div class="card p-4 bg-linear-to-r from-blue-50 to-blue-100 border border-blue-200">
         <p class="text-sm text-blue-600 font-medium">{{ $t('labels.company') }}</p>
         <p class="text-2xl font-bold text-blue-800">{{ summary.companies }}</p>
       </div>
-      <div class="card p-4 bg-gradient-to-br from-purple-50 to-purple-100 border border-purple-200">
+      <div class="card p-4 bg-linear-to-r from-purple-50 to-purple-100 border border-purple-200">
         <p class="text-sm text-purple-600 font-medium">{{ $t('labels.individual') }}</p>
         <p class="text-2xl font-bold text-purple-800">{{ summary.individuals }}</p>
       </div>
@@ -128,10 +128,10 @@
             <td class="px-6 py-4 text-right text-sm space-x-2">
               <button @click="viewSupplier(supplier)" class="text-amber-600 hover:text-amber-900 font-medium">{{ $t('projectInvestment.actions.view') }}</button>
               <button @click="editSupplier(supplier)" class="text-blue-600 hover:text-blue-900 font-medium">{{ $t('common.edit') }}</button>
-              <button @click="deleteSupplier(supplier)" class="text-red-600 hover:text-red-900 font-medium">{{ $t('common.delete') }}</button>
+              <button @click="deleteSupplier(supplier.id)" class="text-red-600 hover:text-red-900 font-medium">{{ $t('common.delete') }}</button>
             </td>
           </tr>
-          <tr v-if="!suppliers.data?.length && !loading">
+          <tr v-if="!suppliers.data.length && !loading">
             <td colspan="9" class="px-6 py-12 text-center text-gray-500">
               <div class="flex flex-col items-center space-y-2">
                 <svg class="w-12 h-12 text-gray-300" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -146,7 +146,7 @@
       </table>
 
       <!-- Pagination -->
-      <div v-if="suppliers.data?.length" class="px-6 py-4 bg-gray-50 flex justify-between items-center border-t">
+      <div v-if="suppliers.data.length" class="px-6 py-4 bg-gray-50 flex justify-between items-center border-t">
         <p class="text-sm text-gray-700">{{ $t('sales.showing') }} {{ suppliers.from }} {{ $t('ui.to') }} {{ suppliers.to }} {{ $t('sales.of') }} {{ suppliers.total }} {{ $t('ui.suppliers') }}</p>
         <div class="flex space-x-2">
           <button
@@ -164,11 +164,12 @@
     </div>
 
     <!-- Create/Edit Modal -->
-    <div v-if="showModal" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4 animate-fade-in">
-      <div class="bg-white rounded-xl p-6 w-full max-w-3xl max-h-[90vh] overflow-y-auto shadow-2xl">
-        <h3 class="text-2xl font-bold mb-6 bg-gradient-to-r from-amber-600 to-orange-600 bg-clip-text text-transparent">
-          {{ isEditing ? $t('ui.editSupplier') : $t('ui.addNewSupplier') }}
-        </h3>
+    <div v-if="showModal" class="tab-form" :class="formPage ? 'mx-auto py-4 sm:py-8' : 'fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4'" @click.self="closeFormPage">
+      <div class="bg-white rounded-xl p-5 sm:p-6 w-full overflow-y-auto shadow-md" :class="formPage ? '' : 'max-w-2xl max-h-[90dvh]'">
+        <div class="flex items-center justify-between mb-4">
+          <h3 class="text-xl font-bold text-gray-900">{{ isEditing ? $t('ui.editSupplier') : $t('ui.addNewSupplier') }}</h3>
+          <button type="button" @click="closeFormPage" class="text-gray-400 hover:text-gray-600 text-3xl leading-none">&times;</button>
+        </div>
 
         <form @submit.prevent="saveSupplier" class="space-y-6">
           <!-- Basic Information -->
@@ -268,8 +269,8 @@
           <div v-if="formError" class="bg-red-50 text-red-600 p-3 rounded-lg text-sm border border-red-200">{{ $ui(formError) }}</div>
 
           <div class="flex justify-end space-x-3 pt-4 border-t">
-            <button type="button" @click="showModal = false" class="btn-secondary">{{ $t('common.cancel') }}</button>
-            <button type="submit" :disabled="saving" class="px-6 py-2.5 bg-gradient-to-r from-amber-600 to-orange-600 text-white rounded-lg hover:from-amber-700 hover:to-orange-700 transition-all duration-200 shadow-md font-medium disabled:opacity-50">
+            <button type="button" @click="closeFormPage" class="btn-secondary">{{ $t('common.cancel') }}</button>
+            <button type="submit" :disabled="saving" class="px-6 py-2.5 bg-linear-to-r from-amber-600 to-orange-600 text-white rounded-lg hover:from-amber-700 hover:to-orange-700 transition-all duration-200 shadow-md font-medium disabled:opacity-50">
               {{ saving ? $t('sales.saving') : (isEditing ? $t('ui.updateSupplier') : $t('ui.addSupplier2')) }}
             </button>
           </div>
@@ -355,10 +356,14 @@
 <script setup>
 import { uiText, uiLocale } from '../../utils/uiText';
 
-import { ref, onMounted } from 'vue';
+import { ref, onMounted, onBeforeUnmount, computed } from 'vue';
+import { useRoute } from 'vue-router';
 import api from '../../services/api';
 
-const suppliers = ref({ data: [] });
+const route = useRoute();
+const formPage = computed(() => route.query.create === '1' || Boolean(route.query.edit));
+
+const suppliers = ref({ data: [], current_page: 1 });
 const summary = ref({ total_suppliers: 0, active_suppliers: 0, companies: 0, individuals: 0 });
 const loading = ref(true);
 const showModal = ref(false);
@@ -416,11 +421,12 @@ const getStatusBadge = (status) => {
 };
 
 const loadSuppliers = async (page = 1) => {
+  if (typeof page !== 'number') page = 1;
   loading.value = true;
   try {
     const params = { page, ...filters.value };
     const response = await api.get('/suppliers', { params });
-    suppliers.value = response.data;
+    suppliers.value = Array.isArray(response.data) ? { data: response.data, current_page: 1 } : response.data;
   } catch (err) {
     console.error('Gagal memuat pemasok:', err);
   } finally {
@@ -437,15 +443,50 @@ const loadSummary = async () => {
   }
 };
 
-const openCreateModal = () => {
-  isEditing.value = false;
-  editingId.value = null;
-  form.value = defaultForm();
-  formError.value = '';
-  showModal.value = true;
+const openFormPage = (supplierId = null) => {
+  const target = supplierId
+    ?`/dashboard/suppliers?edit=${encodeURIComponent(supplierId)}`
+    :`/dashboard/suppliers?create=1`;
+  window.open(target, '_blank');
 };
 
+const closeFormPage = () => {
+  if (window.opener) {
+    window.close();
+    window.setTimeout(() => {
+      if (!window.closed) window.location.replace('/dashboard/suppliers');
+    }, 100);
+    return;
+  }
+  window.location.replace('/dashboard/suppliers');
+};
+
+const notifylistUpdated = () => {
+  if (window.opener) {
+    window.opener.postMessage({ type: 'admin-data-saved', resource: 'suppliers' }, window.location.origin);
+  }
+};
+
+const onListUpdated = (event) => {
+  if (event.origin === window.location.origin && event.data?.type === 'admin-data-saved' && event.data.resource === 'suppliers') {
+    loadSuppliers();
+    loadSummary();
+  }
+};
+
+const resetForm = () => {
+  form.value = defaultForm();
+  formError.value = '';
+  isEditing.value = false;
+  editingId.value = null;
+};
+
+
 const editSupplier = (supplier) => {
+  if (!formPage.value) {
+    openFormPage(supplier.id);
+    return;
+  }
   isEditing.value = true;
   editingId.value = supplier.id;
   form.value = {
@@ -483,11 +524,17 @@ const viewSupplier = async (supplier) => {
 const saveSupplier = async () => {
   saving.value = true;
   formError.value = '';
+
   try {
     if (isEditing.value) {
       await api.put(`/suppliers/${editingId.value}`, form.value);
     } else {
       await api.post('/suppliers', form.value);
+    }
+    if (formPage.value) {
+      notifylistUpdated();
+      closeFormPage();
+      return;
     }
     showModal.value = false;
     loadSuppliers(suppliers.value.current_page || 1);
@@ -499,11 +546,11 @@ const saveSupplier = async () => {
   }
 };
 
-const deleteSupplier = async (supplier) => {
-  if (!confirm(uiText('ui.deleteSupplierNamed', { p0: supplier.company || supplier.name }))) return;
+const deleteSupplier = async (id) => {
+  if (!confirm(uiText('ui.deleteSupplierNamed'))) return;
   try {
-    await api.delete(`/suppliers/${supplier.id}`);
-    loadSuppliers(suppliers.value.current_page || 1);
+    await api.delete(`/suppliers/${id}`);
+    loadSuppliers();
     loadSummary();
   } catch (err) {
     alert(err.response?.data?.message || uiText("Gagal menghapus pemasok"));
@@ -511,7 +558,34 @@ const deleteSupplier = async (supplier) => {
 };
 
 onMounted(() => {
-  loadSuppliers();
-  loadSummary();
+  window.addEventListener('message', onListUpdated);
+  if (!formPage.value) {
+    loadSuppliers();
+    loadSummary();
+    return;
+  }
+
+  const editId = Array.isArray(route.query.edit) ? route.query.edit[0] : route.query.edit;
+  if (!editId) {
+    resetForm();
+    showModal.value = true;
+    return;
+  }
+
+  api.get(`/suppliers/${encodeURIComponent(editId)}`).then(({ data }) => {
+    editSupplier(data);
+  }).catch((err) => {
+    console.error('Gagal memuat pemasok untuk diedit:', err);
+    formError.value = err.response?.data?.message || uiText("Gagal memuat pemasok untuk diedit");
+    showModal.value = true;
+  });
 });
+
+onBeforeUnmount(() => window.removeEventListener('message', onListUpdated));
 </script>
+
+<style scoped>
+.form-page > :not(.tab-form) {
+  display: none !important;
+}
+</style>

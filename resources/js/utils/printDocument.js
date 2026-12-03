@@ -63,7 +63,7 @@ export async function waitForPrintAssets(root) {
 }
 
 // All print actions use a snapshot of a rendered Vue component.
-export async function printVueDocument(source, { printWindow, title, pageSize = 'A4', margin = '14mm', buttonLabel, printStyles = '', repeatingHeader, repeatingFooter }) {
+export async function printVueDocument(source, { printWindow, title, pageSize = 'A4', margin = '14mm', buttonLabel, printStyles = '', repeatingHeader, repeatingFooter, fixedFooter }) {
   await waitForPrintAssets(source);
   if (printWindow.closed) return;
   const doc = printWindow.document;
@@ -74,6 +74,10 @@ export async function printVueDocument(source, { printWindow, title, pageSize = 
   style.textContent += printStyles;
   doc.head.append(style);
   const snapshot = createPrintSnapshot(source, doc);
+  // Fixed footers sit outside the table; a repeated spacer keeps rows clear.
+  // The caller supplies the footer position and spacer size in print CSS.
+  const pageFooter = fixedFooter ? snapshot.querySelector(fixedFooter) : null;
+  pageFooter?.remove();
   // Table header/footer groups repeat when the document spans printed sheets.
   const header = repeatingHeader ? snapshot.querySelector(repeatingHeader) : null;
   const footer = repeatingFooter ? snapshot.querySelector(repeatingFooter) : null;
@@ -82,11 +86,17 @@ export async function printVueDocument(source, { printWindow, title, pageSize = 
     frame.className = 'document-page-frame';
     if (header) frame.createTHead().insertRow().insertCell().append(header);
     if (footer) frame.createTFoot().insertRow().insertCell().append(footer);
+    if (pageFooter) {
+      const spacer = doc.createElement('div');
+      spacer.className = 'document-footer-space';
+      frame.createTFoot().insertRow().insertCell().append(spacer);
+    }
     frame.createTBody().insertRow().insertCell().append(snapshot);
     doc.body.replaceChildren(frame);
   } else {
     doc.body.replaceChildren(snapshot);
   }
+  if (pageFooter) doc.body.append(pageFooter);
   const toolbar = doc.createElement('div');
   toolbar.className = 'document-print-toolbar';
   toolbar.style.cssText = 'padding:12px;text-align:center;background:#e2e8f0;position:sticky;top:0;z-index:1';

@@ -10,6 +10,8 @@ use App\Models\DeliveryFulfillment;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use App\Models\InstallationEntry;
+use App\Services\InstallationShipmentService;
 
 class DeliveryRequestController extends Controller
 {
@@ -18,10 +20,15 @@ class DeliveryRequestController extends Controller
     public function sourceRows(): \Illuminate\Support\Collection
     {
         $rows = collect();
+        $installationShipments = app(InstallationShipmentService::class);
+        $rabProjectIds = $installationShipments->projectIds();
+        $historyKeys = $installationShipments->historyKeys();
         $append = function ($id, $type, $number, $party, $items, $status, $date, $route) use ($rows) {
             $rows->push(compact('id', 'type', 'number', 'party', 'items', 'status', 'date', 'route'));
         };
         foreach (Sale::with(['items.product', 'delivery'])->whereIn('status', ['pending', 'completed'])->get() as $sale) {
+            if ($sale->project_investment_id && $rabProjectIds->contains($sale->project_investment_id)
+                && !$historyKeys->has('sale-'.$sale->id) && (!$sale->delivery || $sale->delivery->status === 'preparing')) continue;
             if ($sale->sale_kind === 'service') continue;
             $saleItems = $sale->project_investment_id ? $sale->items->whereNotNull('product_id') : $sale->items;
             if ($sale->project_investment_id && $saleItems->isEmpty()) continue;
@@ -81,6 +88,8 @@ class DeliveryRequestController extends Controller
         }
         foreach (ProjectMaterial::with('project')->whereHas('project', fn ($q) => $q->whereIn('status', ['approved', 'active', 'completed']))->get() as $material) {
             if ($material->is_service) continue;
+            if ($rabProjectIds->contains($material->project_investment_id) && !$historyKeys->has('material-'.$material->id)
+                && $material->quantity_received <= 0 && $material->quantity_ordered <= 0) continue;
             $append('material-'.$material->id, 'Material Proyek', $material->project->project_code.' / MAT-'.$material->id,
                 $material->project->client_name ?: $material->project->project_name, [['product' => $material->name, 'quantity' => $material->quantity_planned]],
                 $material->quantity_received >= $material->quantity_planned ? 'delivered' : 'preparing', $material->created_at,
@@ -88,6 +97,7 @@ class DeliveryRequestController extends Controller
             $row = $rows->pop();
             $rows->push($row + ['destination' => $material->project->project_location, 'contact' => $material->project->client_contact, 'project_id' => $material->project_investment_id]);
         }
+        foreach ($installationShipments->rows() as $row) $rows->push($row);
         // Other outgoing stock movements are already durable records. Do not duplicate
         // movements belonging to the source documents displayed above.
         $sourceIds = $rows->pluck('id')->flip();
@@ -122,11 +132,11 @@ class DeliveryRequestController extends Controller
                 ->map(fn ($file) => collect($file)->except('path')->all())->values()->all();
             if ($fulfillment) {
                 // Sales, RMA and transfers keep their authoritative source status.
-                if (str_starts_with($row['id'], 'stock-') || str_starts_with($row['id'], 'lending-') || str_starts_with($row['id'], 'material-')) {
+                if (preg_match('/^(stock|lending|material|installation)-/', $row['id'])) {
                     if ($row['status'] !== 'delivered') $row['status'] = $fulfillment->status;
                 }
                 foreach (['courier', 'tracking_number', 'destination', 'notes'] as $field) {
-                    $row[$field] = preg_match('/^(stock|lending|material)-/', $row['id'])
+                    $row[$field] = preg_match('/^(stock|lending|material|installation)-/', $row['id'])
                         ? ($fulfillment->$field ?? $row[$field] ?? null) : ($row[$field] ?? $fulfillment->$field);
                 }
             }
@@ -169,7 +179,7 @@ class DeliveryRequestController extends Controller
 
     public function show(string $key)
     {
-        abort_unless(preg_match('/^(sale|lending|rma|rmagroup|transfer|stock|material|shipment)-[1-9][0-9]*$/', $key), 404);
+        abort_unless(preg_match('/^(sale|lending|rma|rmagroup|transfer|stock|material|installation|shipment)-[1-9][0-9]*$/', $key), 404);
         \App\Services\DeliveryGroupService::assertDirectAccess($key);
         $row = app(\App\Services\DeliveryGroupService::class)->collapse($this->sourceRows())->firstWhere('id', $key);
         abort_unless($row, 404, 'Pengiriman tidak ditemukan. Muat ulang daftar pengiriman.');
@@ -188,7 +198,7 @@ class DeliveryRequestController extends Controller
     {
         if (preg_match('/^shipment-([1-9][0-9]*)$/', $key, $group)) return app(DeliveryGroupController::class)->update($request, (int) $group[1]);
         \App\Services\DeliveryGroupService::assertDirectAccess($key);
-        abort_unless(preg_match('/^(sale|lending|rma|rmagroup|transfer|stock|material)-([1-9][0-9]*)$/', $key, $match), 404);
+        abort_unless(preg_match('/^(sale|lending|rma|rmagroup|transfer|stock|material|installation)-([1-9][0-9]*)$/', $key, $match), 404);
         $data = $request->validate([
             'status' => $statusModal ? 'required|in:preparing,shipped,in_transit,delivered,cancelled' : 'required|in:shipped,delivered',
             'courier' => ($statusModal ? 'nullable' : 'required_if:status,shipped').'|string|max:100',
@@ -206,11 +216,18 @@ class DeliveryRequestController extends Controller
                 $model = match ($type) {
                     'sale' => Sale::class, 'lending' => Lending::class, 'rma', 'rmagroup' => RMAShipment::class,
                     'transfer' => StockTransfer::class, 'stock' => StockTransaction::class, 'material' => ProjectMaterial::class,
+                    'installation' => InstallationEntry::class,
                 };
                 $candidate = $model::findOrFail($id);
                 if ($type === 'material') $candidate->project()->lockForUpdate()->firstOrFail();
+                if ($type === 'installation') $candidate->project()->lockForUpdate()->firstOrFail();
                 if ($type === 'transfer' && $candidate->project_investment_item_id) $candidate->projectItem->project()->lockForUpdate()->firstOrFail();
                 $source = $model::lockForUpdate()->findOrFail($id);
+                if (in_array($type, ['sale', 'material'], true) && $source->project_investment_id
+                    && app(InstallationShipmentService::class)->projectIds()->contains($source->project_investment_id)
+                    && !$this->sourceRows()->contains('id', $key)) {
+                    throw new \RuntimeException('Gunakan pengiriman dari request material RAB Instalasi.');
+                }
                 \App\Services\DeliveryGroupService::assertDirectAccess($key);
                 if (($type === 'sale' && $source->status === 'cancelled') ||
                     ($type === 'transfer' && $source->status === 'cancelled') ||
@@ -231,7 +248,7 @@ class DeliveryRequestController extends Controller
                     'lending' => $source->status === 'returned' ? 'delivered' : $fulfillment->status,
                     default => $fulfillment->status,
                 };
-                if (in_array($type, ['material', 'stock', 'lending'], true) && !in_array($data['status'], \App\Services\ShipmentStatusPolicy::allowed($key, $status), true)) {
+                if (in_array($type, ['material', 'stock', 'lending', 'installation'], true) && !in_array($data['status'], \App\Services\ShipmentStatusPolicy::allowed($key, $status), true)) {
                     throw new \RuntimeException('Perubahan status tidak diizinkan. Pengiriman yang sudah berjalan tidak dapat kembali ke disiapkan; batalkan dahulu jika belum diterima.');
                 }
                 if ((!$statusModal || $data['status'] !== $status) && (!$statusModal || $type === 'material') && (($data['status'] === 'shipped' && $status !== 'preparing') ||
@@ -239,6 +256,7 @@ class DeliveryRequestController extends Controller
                     throw new \RuntimeException('Urutan pengiriman harus: disiapkan, dikirim, lalu diterima.');
                 }
                 $response = null;
+                if ($type === 'installation') app(InstallationShipmentService::class)->update($request, $source, $status);
                 if ($type === 'sale') {
                     $delivery = $source->delivery ?? $source->delivery()->create([
                         'status' => 'preparing', 'user_id' => auth()->id(),

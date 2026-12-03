@@ -1,5 +1,5 @@
 <template>
-  <div class="space-y-6">
+  <div class="space-y-6" :class="{ 'form-page': formPage }">
     <!-- Header -->
     <div class="flex flex-wrap justify-between items-center gap-3">
       <div>
@@ -8,7 +8,7 @@
         </h2>
         <p class="text-sm text-gray-600 mt-1">{{ $t('ui.manageBankAccountsAndTrackBalances') }}</p>
       </div>
-      <button @click="openCreateModal" class="btn-primary flex items-center space-x-2">
+      <button @click="openFormPage()" class="btn-primary flex items-center space-x-2">
         <span>{{ $t('ui.addBankAccount') }}</span>
       </button>
     </div>
@@ -177,8 +177,8 @@
     </div>
 
     <!-- Create/Edit Modal -->
-    <div v-if="showModal" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4 animate-fade-in">
-      <div class="bg-white rounded-xl p-6 w-full max-w-lg shadow-2xl">
+    <div v-if="showModal" class="tab-form" :class="formPage ? 'mx-auto py-4 sm:py-8' : 'fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4'" @click.self="closeFormPage">
+      <div class="bg-white rounded-xl p-5 sm:p-6 w-full overflow-y-auto shadow-md" :class="formPage ? '' : 'max-w-2xl max-h-[90dvh]'">
         <h3 class="text-xl font-bold mb-4 text-gray-900">{{ editingId ? $t('common.edit') : $t('common.add') }} {{ $t('pageTitles.BankAccounts') }}</h3>
 
         <form @submit.prevent="saveAccount" class="space-y-4">
@@ -232,8 +232,8 @@
           <div v-if="formError" class="bg-red-50 text-red-600 p-3 rounded-lg text-sm border border-red-200">{{ $ui(formError) }}</div>
 
           <div class="flex justify-end space-x-3 pt-4 border-t">
-            <button type="button" @click="showModal = false" class="btn-secondary">{{ $t('common.cancel') }}</button>
-            <button type="submit" :disabled="saving" class="btn-primary">
+            <button type="button" @click="closeFormPage" class="btn-secondary">{{ $t('common.cancel') }}</button>
+            <button type="submit" :disabled="saving || formLoadFailed" class="btn-primary">
               {{ saving ? $t('sales.saving') : (editingId ? $t('ui.saveChanges') : $t('ui.createAccount')) }}
             </button>
           </div>
@@ -246,9 +246,13 @@
 <script setup>
 import { uiText, uiLocale } from '../../utils/uiText';
 
-import { ref, onMounted } from 'vue';
+import { computed, ref, onMounted, onBeforeUnmount } from 'vue';
+import { useRoute } from 'vue-router';
 import api from '../../services/api';
 
+const route = useRoute();
+const formPage = computed(() => ['1', 'true'].includes(route.query.create) || Boolean(route.query.edit));
+const formLoadFailed = ref(false);
 const accounts = ref([]);
 const totals = ref(null);
 const loading = ref(true);
@@ -298,6 +302,28 @@ const loadAccounts = async () => {
   }
 };
 
+const openFormPage = (accountId = null) => {
+  const target = accountId
+    ?`/dashboard/bank-accounts?edit=${encodeURIComponent(accountId)}`
+    : '/dashboard/bank-accounts?create=1';
+  window.open(target, '_blank');
+};
+
+const closeFormPage = () => {
+  if (!formPage.value) {
+    showModal.value = false;
+    return;
+  }
+  if (window.opener) {
+    window.close();
+    window.setTimeout(() => {
+      if (!window.closed) window.location.replace('/dashboard/bank-accounts');
+    }, 100);
+    return;
+  }
+  window.location.replace('/dashboard/bank-accounts');
+};
+
 const openCreateModal = () => {
   editingId.value = null;
   form.value = {
@@ -310,6 +336,10 @@ const openCreateModal = () => {
 };
 
 const editAccount = (account) => {
+  if (!formPage.value) {
+    openFormPage(account.id);
+    return;
+  }
   editingId.value = account.id;
   form.value = { ...account };
   formError.value = '';
@@ -317,6 +347,7 @@ const editAccount = (account) => {
 };
 
 const saveAccount = async () => {
+  if (saving.value || formLoadFailed.value) return;
   saving.value = true;
   formError.value = '';
   try {
@@ -324,6 +355,13 @@ const saveAccount = async () => {
       await api.put(`/bank-accounts/${editingId.value}`, form.value);
     } else {
       await api.post('/bank-accounts', form.value);
+    }
+    if (formPage.value) {
+      if (window.opener) {
+        window.opener.postMessage({ type: 'admin-data-saved', resource: 'bank-accounts' }, window.location.origin);
+      }
+      closeFormPage();
+      return;
     }
     showModal.value = false;
     loadAccounts();
@@ -367,5 +405,37 @@ const viewTransactions = async (account) => {
   }
 };
 
-onMounted(loadAccounts);
+const onListUpdated = (event) => {
+  if (event.origin === window.location.origin && event.data?.type === 'admin-data-saved' && event.data.resource === 'bank-accounts') {
+    loadAccounts();
+  }
+};
+
+onMounted(async () => {
+  window.addEventListener('message', onListUpdated);
+  if (!formPage.value) {
+    loadAccounts();
+    return;
+  }
+  openCreateModal();
+  const editId = Array.isArray(route.query.edit) ? route.query.edit[0] : route.query.edit;
+  if (editId) {
+    saving.value = true;
+    try {
+      editAccount((await api.get(`/bank-accounts/${encodeURIComponent(editId)}`)).data);
+    } catch (err) {
+      formLoadFailed.value = true;
+      formError.value = err.response?.data?.message || uiText("Gagal memuat rekening bank");
+    } finally {
+      saving.value = false;
+    }
+  }
+});
+onBeforeUnmount(() => window.removeEventListener('message', onListUpdated));
 </script>
+
+<style scoped>
+.form-page > :not(.tab-form) {
+  display: none !important;
+}
+</style>

@@ -264,6 +264,123 @@ class ProjectCreationTest extends TestCase
             'contact' => '08123456789', 'destination' => 'Project site', 'courier' => 'Test courier', 'tracking_number' => 'GROUP-TRACK'];
     }
 
+    private function installationRequestFixture(): array
+    {
+        Schema::table('project_investments', fn (Blueprint $table) => $table->dropColumn('installation_weights'));
+        (require database_path('migrations/2026_11_24_000002_create_installation_register.php'))->up();
+        (require database_path('migrations/2026_11_25_000003_link_installation_progress_sources.php'))->up();
+        (require database_path('migrations/2026_11_28_000002_add_attachments_to_installation_entries_table.php'))->up();
+        $this->postJson('/api/project-investments', $this->payload())->assertCreated();
+        ProjectInvestment::first()->update(['status' => 'active']);
+        $this->postJson('/api/project-investments/1/materials', ['name' => 'Cable', 'unit' => 'Meter', 'quantity_planned' => 9000, 'unit_price' => 100])->assertCreated();
+        $line = \App\Models\InstallationBudgetLine::create(['project_investment_id' => 1, 'name' => 'Cable', 'unit' => 'Meter', 'quantity' => 9000,
+            'material_cost' => 100, 'service_cost' => 0, 'material_price' => 150, 'service_price' => 0]);
+        $request = \App\Models\InstallationEntry::create(['project_investment_id' => 1, 'installation_budget_line_id' => $line->id,
+            'kind' => 'request', 'category' => 'material', 'quantity' => 5000, 'amount' => 500000, 'entry_date' => '2026-12-03', 'user_id' => 1]);
+        return [$line, $request];
+    }
+
+    public function test_project_shipment_uses_request_quantity_instead_of_the_entire_material_plan(): void
+    {
+        [$line, $request] = $this->installationRequestFixture();
+        $this->getJson('/api/delivery-requests')->assertOk()->assertJsonPath('total', 1)
+            ->assertJsonPath('data.0.id', 'installation-'.$request->id)->assertJsonPath('data.0.items.0.quantity', 5000);
+        $this->getJson('/api/delivery-requests/installation-'.$request->id.'/print-data')->assertOk()
+            ->assertJsonPath('items.0.product', 'Cable')->assertJsonPath('totalQuantity', 5000);
+        $this->putJson('/api/delivery-requests/material-1/status', ['status' => 'shipped'])->assertUnprocessable();
+        $this->assertEquals(0, ProjectMaterial::first()->quantity_ordered);
+        $request->update(['voided_at' => now()]);
+        $this->getJson('/api/delivery-requests')->assertOk()->assertJsonPath('total', 0);
+    }
+
+    public function test_request_shipment_receipt_updates_rab_exactly_once_and_does_not_receive_the_remaining_plan(): void
+    {
+        [$line, $request] = $this->installationRequestFixture();
+        \App\Models\InstallationEntry::create(['project_investment_id' => 1, 'installation_budget_line_id' => $line->id,
+            'kind' => 'purchase', 'category' => 'material', 'quantity' => 9000, 'amount' => 900000, 'entry_date' => '2026-12-03', 'reference' => 'PO', 'user_id' => 1]);
+        $path = '/api/delivery-requests/installation-'.$request->id.'/status';
+        $this->putJson($path, ['status' => 'shipped'])->assertOk();
+        $this->postJson('/api/project-investments/1/installation/entries/'.$request->id.'/void', ['reason' => 'Cannot void dispatched request'])->assertUnprocessable();
+        $this->putJson($path, ['status' => 'delivered'])->assertOk();
+        $this->putJson($path, ['status' => 'delivered'])->assertOk();
+        $this->assertEquals(5000, (float) $line->entries()->where('kind', 'delivery')->sum('quantity'));
+        $this->assertSame(1, $line->entries()->where('kind', 'delivery')->count());
+        $this->getJson('/api/project-investments/1/installation')->assertOk()->assertJsonPath('lines.0.delivered_quantity', 5000);
+        $this->assertEquals(0, ProjectMaterial::first()->quantity_received);
+        $this->putJson($path, ['status' => 'cancelled'])->assertUnprocessable();
+    }
+
+    public function test_dispatched_request_can_be_received_before_costs_are_recorded_and_service_requests_are_not_shipped(): void
+    {
+        [$line, $request] = $this->installationRequestFixture();
+        $service = \App\Models\InstallationBudgetLine::create(['project_investment_id' => 1, 'name' => 'Labor', 'unit' => 'Lot', 'quantity' => 1,
+            'material_cost' => 0, 'service_cost' => 100, 'material_price' => 0, 'service_price' => 200]);
+        \App\Models\InstallationEntry::create(['project_investment_id' => 1, 'installation_budget_line_id' => $service->id,
+            'kind' => 'request', 'category' => 'service', 'quantity' => 1, 'amount' => 100, 'entry_date' => '2026-12-03', 'user_id' => 1]);
+        $this->getJson('/api/delivery-requests')->assertOk()->assertJsonPath('total', 1);
+        $path = '/api/delivery-requests/installation-'.$request->id.'/status';
+        $this->postJson('/api/project-investments/1/installation/entries', ['installation_budget_line_id' => $line->id,
+            'kind' => 'delivery', 'entry_date' => '2026-12-03', 'quantity' => 1])->assertUnprocessable();
+        $this->putJson($path, ['status' => 'shipped'])->assertOk();
+        $this->getJson('/api/project-investments/1/installation')->assertOk()->assertJsonPath('lines.0.delivered_quantity', 0);
+        $this->putJson($path, ['status' => 'delivered'])->assertOk();
+        $this->putJson($path, ['status' => 'delivered'])->assertOk();
+        $this->assertEquals(1, $line->entries()->where('kind', 'delivery')->count());
+        $this->assertEquals(5000, $line->entries()->where('kind', 'delivery')->sum('quantity'));
+        $this->assertSame('delivered', DeliveryFulfillment::where('request_key', 'installation-'.$request->id)->value('status'));
+        $this->getJson('/api/project-investments/1/installation')->assertOk()->assertJsonPath('summary.actual_cost', 0)
+            ->assertJsonPath('lines.0.delivered_quantity', 5000);
+        $this->assertSame(0, StockTransaction::count());
+    }
+
+    public function test_separate_material_requests_can_share_a_shipment_and_keep_their_own_receipts(): void
+    {
+        [$line, $first] = $this->installationRequestFixture();
+        (require database_path('migrations/2026_11_25_000002_create_delivery_groups.php'))->up();
+        $second = $first->replicate(); $second->quantity = 4000; $second->save();
+        $this->getJson('/api/delivery-requests')->assertOk()->assertJsonPath('total', 2);
+        $this->postJson('/api/delivery-groups', ['request_keys' => ['installation-'.$first->id, 'installation-'.$second->id],
+            'recipient' => 'Existing client', 'destination' => 'Project site', 'courier' => 'Courier', 'tracking_number' => 'REQ-GROUP'])
+            ->assertCreated()->assertJsonCount(2, 'members');
+        $this->getJson('/api/delivery-requests/shipment-1/print-data')->assertOk()->assertJsonPath('totalQuantity', 9000);
+        $this->putJson('/api/delivery-groups/1', ['status' => 'shipped'])->assertOk();
+        $this->putJson('/api/delivery-groups/1', ['status' => 'delivered'])->assertOk();
+        $this->putJson('/api/delivery-groups/1', ['status' => 'delivered'])->assertOk();
+        $this->assertEquals(9000, (float) $line->entries()->where('kind', 'delivery')->sum('quantity'));
+        $this->assertSame(2, $line->entries()->where('kind', 'delivery')->count());
+        $this->assertSame(0, StockTransaction::count());
+        $this->assertEquals(0, $line->entries()->whereIn('kind', ['purchase', 'stock', 'expense'])->count());
+    }
+
+    public function test_multiple_requests_cannot_dispatch_more_than_the_rab_volume(): void
+    {
+        [$line, $first] = $this->installationRequestFixture();
+        $second = $first->replicate(); $second->quantity = 4001; $second->save();
+        $this->putJson('/api/delivery-requests/installation-'.$first->id.'/status', ['status' => 'shipped'])->assertOk();
+        $this->putJson('/api/delivery-requests/installation-'.$second->id.'/status', ['status' => 'shipped'])->assertUnprocessable();
+        $this->assertFalse(DeliveryFulfillment::where('request_key', 'installation-'.$second->id)->exists());
+    }
+
+    public function test_dispatch_availability_does_not_double_count_purchases_or_cancelled_requests(): void
+    {
+        [$line, $request] = $this->installationRequestFixture();
+        $progress = app(\App\Services\InstallationProgressService::class);
+        $path = '/api/delivery-requests/installation-'.$request->id.'/status';
+        $this->assertEquals(0, $progress->quantities($line)['available']);
+        $this->putJson($path, ['status' => 'shipped'])->assertOk();
+        $this->assertEquals(5000, $progress->quantities($line)['available']);
+        $this->postJson('/api/project-investments/1/installation/entries', ['installation_budget_line_id' => $line->id,
+            'kind' => 'delivery', 'entry_date' => '2026-12-03', 'quantity' => 5001])->assertUnprocessable();
+        $this->putJson($path, ['status' => 'cancelled'])->assertOk();
+        $this->assertEquals(0, $progress->quantities($line)['available']);
+        \App\Models\InstallationEntry::create(['project_investment_id' => 1, 'installation_budget_line_id' => $line->id,
+            'kind' => 'purchase', 'category' => 'material', 'quantity' => 5000, 'amount' => 500000,
+            'entry_date' => '2026-12-03', 'reference' => 'PO', 'user_id' => 1]);
+        $this->putJson($path, ['status' => 'preparing'])->assertOk();
+        $this->putJson($path, ['status' => 'shipped'])->assertOk();
+        $this->assertEquals(5000, $progress->quantities($line)['available']);
+    }
+
     public function test_sale_and_materials_share_one_shipment_and_print_note_with_atomic_receipt(): void
     {
         $payload = $this->mixedShipmentFixture();

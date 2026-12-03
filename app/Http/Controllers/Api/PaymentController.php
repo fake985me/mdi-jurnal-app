@@ -13,6 +13,7 @@ use App\Models\Warehouse;
 use App\Models\BankAccount;
 use App\Models\TaxRate;
 use App\Services\StockSyncService;
+use App\Services\PaymentBalanceService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
@@ -47,26 +48,7 @@ class PaymentController extends Controller
 
     protected function getPayableLimit($payable)
     {
-        if ($payable instanceof Sale) {
-            $grandTotal = (float) ($payable->grand_total ?? 0);
-            $totalAmount = (float) ($payable->total_amount ?? 0);
-            return $grandTotal > 0 ? $grandTotal : $totalAmount;
-        }
-
-        if ($payable instanceof Purchase) {
-            return (float) ($payable->total_amount ?? 0);
-        }
-
-        if ($payable instanceof ProjectContract) {
-            return (float) ($payable->contract_value ?? 0);
-        }
-
-        // MSA contract doesn't have a fixed total
-        if ($payable instanceof MsaContract) {
-            return null;
-        }
-
-        return null;
+        return app(PaymentBalanceService::class)->total($payable);
     }
 
     protected function validatePaymentLimit($payableType, $payableId, $amount, $excludePaymentId = null, $newStatus = 'paid')
@@ -84,7 +66,11 @@ class PaymentController extends Controller
 
         $query = Payment::where('payable_type', $payableType)
             ->where('payable_id', $payableId)
-            ->where('status', '!=', 'cancelled');
+            ->where(function ($query) {
+                $query->where('status', 'paid')->orWhere(function ($query) {
+                    $query->where('status', 'unpaid')->where('payment_type', '!=', 'full');
+                });
+            });
 
         if ($excludePaymentId) {
             $query->where('id', '!=', $excludePaymentId);
@@ -104,10 +90,16 @@ class PaymentController extends Controller
         return null;
     }
 
+    private function duplicateDownPayment($type, $id, string $paymentType, string $status, ?int $exclude = null): ?Payment
+    {
+        if ($paymentType !== 'dp' || $status === 'cancelled') return null;
+        return Payment::where('payable_type', $type)->where('payable_id', $id)->where('payment_type', 'dp')
+            ->where('status', '!=', 'cancelled')->when($exclude, fn ($query) => $query->where('id', '!=', $exclude))->orderBy('id')->first();
+    }
+
     /**
-     * Sync parent transaction status based on payment status changes.
-     * When payment is marked 'paid', update parent to 'paid' and handle stock.
-     * When payment is cancelled, revert parent to 'unpaid'.
+     * Fixed-total transactions settle only when the sum of paid payments covers
+     * the total. Purchase stock changes only when crossing that settlement boundary.
      */
     protected function syncParentStatus(Payment $payment, ?string $oldStatus = null)
     {
@@ -115,10 +107,14 @@ class PaymentController extends Controller
         if (!$payable) return;
 
         $newStatus = $payment->status;
+        $limit = $this->getPayableLimit($payable);
+        $paidTotal = (float) Payment::where('payable_type', $payment->payable_type)
+            ->where('payable_id', $payment->payable_id)->where('status', 'paid')->sum('amount');
+        $fullyPaid = $limit !== null && $limit > 0 && round($paidTotal, 2) >= round($limit, 2);
 
         // Purchase: sync status + handle stock
         if ($payable instanceof Purchase) {
-            if ($oldStatus !== 'paid' && $newStatus === 'paid') {
+            if ($payable->status !== 'paid' && $fullyPaid) {
                 $payable->update(['status' => 'paid', 'received_date' => now()]);
 
                 // Add stock when purchase is paid
@@ -155,7 +151,7 @@ class PaymentController extends Controller
                         );
                     }
                 }
-            } elseif ($oldStatus === 'paid' && $newStatus === 'cancelled') {
+            } elseif ($payable->status === 'paid' && !$fullyPaid) {
                 $payable->update(['status' => 'unpaid', 'received_date' => null]);
 
                 // Deduct stock when purchase payment cancelled
@@ -174,29 +170,23 @@ class PaymentController extends Controller
                         );
                     }
                 }
-            } elseif ($newStatus === 'unpaid') {
+            } elseif (!$fullyPaid) {
                 $payable->update(['status' => 'unpaid']);
             }
         }
 
         // Sale: sync status + invoice sync
         if ($payable instanceof Sale) {
-            if ($oldStatus !== 'paid' && $newStatus === 'paid') {
+            if ($fullyPaid) {
                 $payable->update(['status' => 'completed']);
                 // Sync invoice status
                 if ($payable->invoice) {
                     $payable->invoice->update(['status' => 'paid']);
                 }
-            } elseif ($oldStatus === 'paid' && $newStatus === 'cancelled') {
+            } else {
                 $payable->update(['status' => 'pending']);
                 // Revert invoice status
                 if ($payable->invoice) {
-                    $payable->invoice->update(['status' => 'sent']);
-                }
-            } elseif ($newStatus === 'unpaid') {
-                $payable->update(['status' => 'pending']);
-                // Revert invoice status
-                if ($payable->invoice && $payable->invoice->status === 'paid') {
                     $payable->invoice->update(['status' => 'sent']);
                 }
             }
@@ -204,9 +194,9 @@ class PaymentController extends Controller
 
         // ProjectContract: sync status
         if ($payable instanceof ProjectContract) {
-            if ($newStatus === 'paid') {
+            if ($fullyPaid) {
                 $payable->update(['status' => 'completed']);
-            } elseif ($newStatus === 'unpaid') {
+            } else {
                 $payable->update(['status' => 'active']);
             }
         }
@@ -281,6 +271,7 @@ class PaymentController extends Controller
         $reverseMap = $this->reversePayableMap();
         /** @var \Illuminate\Pagination\LengthAwarePaginator $payments */
         $payments->through(function ($payment) use ($reverseMap) {
+            $payment->setAttribute('payment_balance', app(PaymentBalanceService::class)->context($payment));
             $payment->setAttribute('payable_type_label', $reverseMap[$payment->payable_type] ?? $payment->payable_type);
             $payment->setAttribute('payable_reference', $payment->payable ? $this->getPayableLabel($payment->payable) : '—');
             $payment->setAttribute('payable_party', $this->getPayableParty($payment->payable));
@@ -318,12 +309,19 @@ class PaymentController extends Controller
         ]);
 
         try {
+            DB::beginTransaction();
             $payable = $this->resolvePayable($validated['payable_type'], $validated['payable_id']);
+            $payable = $payable->newQuery()->whereKey($payable->id)->lockForUpdate()->firstOrFail();
             if ($payable instanceof Purchase && in_array($payable->transaction_type, ['request', 'quotation'], true)) {
+                DB::rollBack();
                 return response()->json(['message' => 'Permintaan dan penawaran pembelian tidak dapat dibayar.'], 422);
             }
             $payableType = get_class($payable);
             $newStatus = $validated['status'] ?? 'unpaid';
+            if ($duplicate = $this->duplicateDownPayment($payableType, $payable->id, $validated['payment_type'], $newStatus)) {
+                DB::rollBack();
+                return response()->json(['message' => 'A down payment already exists for this invoice. Use that payment, or choose an installment or settlement.', 'existing_payment_id' => $duplicate->id], 422);
+            }
 
             $limitError = $this->validatePaymentLimit(
                 $payableType,
@@ -334,6 +332,7 @@ class PaymentController extends Controller
             );
 
             if ($limitError) {
+                DB::rollBack();
                 return response()->json([
                     'message' => 'Payment exceeds remaining balance.',
                     'limit' => $limitError['limit'],
@@ -372,10 +371,13 @@ class PaymentController extends Controller
             ]);
 
             // Sync parent status
+            app(PaymentBalanceService::class)->reconcile($payment, $newStatus !== 'cancelled');
             $this->syncParentStatus($payment, null);
+            DB::commit();
 
             return response()->json($payment->load(['payable', 'user', 'bankAccount']), 201);
         } catch (\Exception $e) {
+            DB::rollBack();
             return response()->json(['message' => $e->getMessage()], 422);
         }
     }
@@ -389,6 +391,7 @@ class PaymentController extends Controller
         $payment->setAttribute('payable_type_label', $this->reversePayableMap()[$payment->payable_type] ?? $payment->payable_type);
         $payment->setAttribute('payable_reference', $payment->payable ? $this->getPayableLabel($payment->payable) : null);
         $payment->setAttribute('payable_party', $this->getPayableParty($payment->payable));
+        $payment->setAttribute('payment_balance', app(PaymentBalanceService::class)->context($payment));
 
         return response()->json($payment);
     }
@@ -408,32 +411,43 @@ class PaymentController extends Controller
             'notes' => 'nullable|string',
         ]);
 
-        $oldStatus = $payment->status;
-        $newAmount = (float) ($validated['amount'] ?? $payment->amount);
-        $newStatus = $validated['status'] ?? $payment->status;
-
-        $limitError = $this->validatePaymentLimit(
-            $payment->payable_type,
-            $payment->payable_id,
-            $newAmount,
-            $payment->id,
-            $newStatus
-        );
-
-        if ($limitError) {
-            return response()->json([
-                'message' => 'Payment exceeds remaining balance.',
-                'limit' => $limitError['limit'],
-                'paid' => $limitError['paid'],
-                'remaining' => $limitError['remaining'],
-            ], 422);
-        }
-
         DB::beginTransaction();
         try {
+            $payment->payable()->lockForUpdate()->firstOrFail();
+            $payment->refresh();
+            $oldStatus = $payment->status;
+            if ($oldStatus === 'paid' && $payment->payment_type !== 'full' && ($validated['payment_type'] ?? null) === 'full') {
+                DB::rollBack();
+                return response()->json(['message' => 'Use the settlement action to pay the remaining balance without replacing the paid down payment.'], 422);
+            }
+            $newAmount = (float) ($validated['amount'] ?? $payment->amount);
+            $newStatus = $validated['status'] ?? $payment->status;
+            if ($duplicate = $this->duplicateDownPayment($payment->payable_type, $payment->payable_id, $validated['payment_type'] ?? $payment->payment_type, $newStatus, $payment->id)) {
+                DB::rollBack();
+                return response()->json(['message' => 'A down payment already exists for this invoice. Use that payment, or choose an installment or settlement.', 'existing_payment_id' => $duplicate->id], 422);
+            }
+
+            $limitError = $this->validatePaymentLimit(
+                $payment->payable_type,
+                $payment->payable_id,
+                $newAmount,
+                $payment->id,
+                $newStatus
+            );
+
+            if ($limitError) {
+                DB::rollBack();
+                return response()->json([
+                    'message' => 'Payment exceeds remaining balance.',
+                    'limit' => $limitError['limit'],
+                    'paid' => $limitError['paid'],
+                    'remaining' => $limitError['remaining'],
+                ], 422);
+            }
+
             // Recalculate tax if tax_type changed or amount changed
             if (array_key_exists('tax_type', $validated) || array_key_exists('amount', $validated)) {
-                $taxType = $validated['tax_type'] ?? $payment->tax_type;
+                $taxType = array_key_exists('tax_type', $validated) ? $validated['tax_type'] : $payment->tax_type;
                 $amount = (float) ($validated['amount'] ?? $payment->amount);
                 if ($taxType) {
                     $taxRateModel = TaxRate::getByCode($taxType);
@@ -450,10 +464,9 @@ class PaymentController extends Controller
 
             $payment->update($validated);
 
-            // Sync parent status if status changed
-            if ($oldStatus !== $newStatus) {
-                $this->syncParentStatus($payment, $oldStatus);
-            }
+            app(PaymentBalanceService::class)->reconcile($payment, $newStatus !== 'cancelled');
+            $payment->refresh();
+            $this->syncParentStatus($payment, $oldStatus);
 
             DB::commit();
             return response()->json($payment->load(['payable', 'user', 'bankAccount']));
@@ -463,20 +476,48 @@ class PaymentController extends Controller
         }
     }
 
+    public function settle(Request $request, Payment $payment)
+    {
+        $values = $request->validate([
+            'amount' => 'required|numeric|min:0.01', 'payment_date' => 'required|date',
+            'method' => 'nullable|string|max:100', 'reference_number' => 'nullable|string|max:100',
+            'bank_account_id' => 'nullable|exists:bank_accounts,id', 'tax_type' => 'nullable|string|max:50',
+            'notes' => 'nullable|string',
+        ]);
+        return DB::transaction(function () use ($request, $payment, $values) {
+            $payment->payable()->lockForUpdate()->firstOrFail();
+            $payment->refresh();
+            abort_unless($payment->status === 'paid' && in_array($payment->payment_type, ['dp', 'termin'], true), 422, 'Select a paid down payment or installment.');
+            $service = app(PaymentBalanceService::class);
+            $amount = $service->context($payment)['settlement_amount'];
+            abort_unless($amount !== null && $amount > 0, 422, 'No remaining balance is available for settlement.');
+            abort_if((int) round($values['amount'] * 100) !== (int) round($amount * 100), 422, 'The remaining balance has changed. Reopen the payment and try again.');
+            // A final settlement replaces future unpaid installments, never paid history.
+            Payment::where('payable_type', $payment->payable_type)->where('payable_id', $payment->payable_id)
+                ->where('status', 'unpaid')->where('payment_type', '!=', 'full')->update(['status' => 'cancelled']);
+            $service->reconcile($payment);
+            $balance = Payment::where('payable_type', $payment->payable_type)->where('payable_id', $payment->payable_id)
+                ->where('status', 'unpaid')->where('payment_type', 'full')->lockForUpdate()->firstOrFail();
+            $request->replace($values + ['payment_type' => 'full', 'status' => 'paid']);
+            $response = $this->update($request, $balance);
+            if ($response->getStatusCode() >= 400) {
+                throw \Illuminate\Validation\ValidationException::withMessages(['amount' => [$response->getData(true)['message'] ?? 'Settlement failed.']]);
+            }
+            return $response;
+        });
+    }
+
     public function destroy(Payment $payment)
     {
         abort_if($payment->payable_type === Expense::class, 422, 'Manage expense payments through Expenses.');
         DB::beginTransaction();
         try {
+            $payment->payable()->lockForUpdate()->firstOrFail();
+            $payment->refresh();
             $oldStatus = $payment->status;
-            
-            // If was paid, need to revert stock changes
-            if ($oldStatus === 'paid') {
-                $payment->status = 'cancelled';
-                $this->syncParentStatus($payment, $oldStatus);
-            }
-
             $payment->delete();
+            app(PaymentBalanceService::class)->reconcile($payment, $oldStatus === 'paid');
+            $this->syncParentStatus($payment, $oldStatus);
             DB::commit();
             return response()->json(['message' => 'Payment deleted successfully']);
         } catch (\Exception $e) {

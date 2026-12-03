@@ -145,7 +145,7 @@ class InstallationController extends Controller
             throw ValidationException::withMessages([$amountField => 'The amount must be greater than zero.']);
         }
         $data['amount'] = $financial ? $data['amount'] : 0;
-        $data['quantity'] = in_array($data['kind'], ['request', 'expense'], true) ? 0 : $data['quantity'];
+        $data['quantity'] = $data['quantity'] ?? 0;
         $data['category'] = in_array($data['kind'], ['purchase', 'stock'], true)
             ? 'material'
             : (in_array($data['kind'], ['request', 'expense'], true) ? ($data['category'] ?? null) : null);
@@ -296,6 +296,8 @@ class InstallationController extends Controller
             $this->project($id, true);
             $entry = InstallationEntry::where('project_investment_id', $id)->findOrFail($entryId);
             abort_if($entry->voided_at, 422, 'This entry has already been voided.');
+            abort_if($entry->kind === 'request' && \App\Models\DeliveryFulfillment::where('request_key', 'installation-'.$entry->id)
+                ->whereIn('status', ['shipped', 'in_transit', 'delivered'])->exists(), 422, 'Request sudah dipakai pengiriman berjalan atau diterima.');
             $entry->update(['voided_at' => now(), 'void_reason' => $data['reason'], 'voided_by' => $request->user()->id]);
             $this->validateQuantities($entry->line);
             return response()->json($entry);
