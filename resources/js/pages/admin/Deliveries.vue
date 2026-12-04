@@ -97,7 +97,7 @@
       </div>
 
       <div v-if="deliveries.data?.length" class="flex items-center justify-between bg-gray-50 px-6 py-4">
-        <p class="text-sm text-gray-600">{{ $t('sales.showing') }} {{ deliveries.from }}–{{ deliveries.to }} {{ $t('sales.of') }} {{ deliveries.total }}</p>
+        <p class="text-sm text-gray-600">{{ $t('sales.showing') }} {{ deliveries.from }}â€“{{ deliveries.to }} {{ $t('sales.of') }} {{ deliveries.total }}</p>
         <div class="flex gap-2">
           <button @click="loadDeliveries(deliveries.current_page - 1)" :disabled="!deliveries.prev_page_url" class="btn-secondary disabled:opacity-50">{{ $t('sales.previous') }}</button>
           <button @click="loadDeliveries(deliveries.current_page + 1)" :disabled="!deliveries.next_page_url" class="btn-secondary disabled:opacity-50">{{ $t('sales.next') }}</button>

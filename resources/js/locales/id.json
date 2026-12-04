@@ -1,4 +1,14 @@
 {
+    "projectWorkspace": {"tab": "Material & Tugas", "item": "Material / Pekerjaan", "materialUnitPrice": "Harga material / unit", "serviceUnitPrice": "Harga jasa / unit", "serviceValue": "Nilai jasa", "deleteMaterial": "Hapus material", "deleteService": "Hapus jasa"},
+    "saleItemGroups": {"goods": "Barang / Material", "service": "Jasa"},
+    "projectDelivery": {
+        "partial": "Parsial",
+        "delivered": "Lengkap",
+        "preparing": "Belum dikirim",
+        "shipped": "Dikirim",
+        "lines": "{completed} dari {total} item material lengkap",
+        "batchReceived": "Pengiriman ini diterima; kebutuhan proyek belum lengkap."
+    },
     "rmaTabs": {
         "navigation": "Bagian Manajemen RMA",
         "claims": "Klaim RMA"
@@ -2453,7 +2463,8 @@
         "tabs": {
             "report": "Laporan",
             "budget": "RAB & volume",
-            "journal": "Pengajuan, realisasi & progres"
+            "requests": "Pengajuan dana",
+            "journal": "Realisasi & progres"
         },
         "empty": "Belum ada RAB instalasi. Tambahkan material dan jasa beserta volume serta biaya per satuannya.",
         "addLine": "Tambah baris RAB",
@@ -2501,6 +2512,14 @@
         "billingHelp": "Estimasi ini bukan faktur atau laba aktual. Persentase dan pengajuan tagihan tetap mengikuti kesepakatan pelanggan. Nilai belum memperhitungkan pajak, retensi, uang muka, atau tagihan sebelumnya.",
         "weights": "Bobot tahap untuk estimasi tagihan",
         "weightsHelp": "Total harus 100%. Sesuaikan dengan kesepakatan proyek. Untuk baris jasa tanpa material, bobot hanya menggunakan pemasangan dan pengujian, dinormalisasi menjadi 100%.",
+        "requestHistory": "Riwayat pengajuan dana",
+        "addRequest": "Buat pengajuan dana",
+        "requestsHelp": "Catat jumlah material atau jasa dan dana yang diajukan di sini. Pengajuan belum dihitung sebagai biaya aktual atau pekerjaan selesai.",
+        "realizationHelp": "Catat pembelian, pemakaian stok kantor, penerimaan material, pemasangan, pengujian, dan biaya aktual di sini. Pengajuan dana dikelola pada tab tersendiri.",
+        "importRequestsTitle": "Impor pengajuan dana dari Excel (.xlsx)",
+        "importRequestsHelp": "Unduh template pengajuan dan isi jumlah serta nominal yang diajukan. Hanya pengajuan dana yang ditinjau dan disimpan pada tab ini.",
+        "importRealizationHelp": "Impor pembelian, stok kantor, penerimaan, pemasangan, pengujian, atau biaya aktual. Pengajuan dalam file ditampilkan pada tab Pengajuan dana.",
+        "otherImportedRows": "File juga berisi {count} baris untuk tab lainnya. Tinjau dan simpan melalui tab tersebut.",
         "addEntry": "Catat aktivitas proyek",
         "chooseItem": "Pilih baris RAB",
         "activity": "Jenis aktivitas",
@@ -2525,9 +2544,9 @@
             "testing": "Lulus pengujian",
             "expense": "Biaya aktual material / jasa"
         },
-        "entryHelp": "Masukkan tambahan volume, bukan jumlah kumulatif. Pembelian dan stok kantor menjadi sumber material; volume sampai lokasi tidak boleh melebihi sumber tersebut. Terpasang ? sampai lokasi, dan lulus uji ? terpasang. Untuk jasa saja, pemasangan tidak memerlukan pengiriman. Hindari mencatat biaya pembelian yang sama lagi sebagai biaya aktual.",
+        "entryHelp": "Masukkan tambahan volume, bukan jumlah kumulatif. Pembelian, stok kantor, dan pengiriman yang sudah dikonfirmasi menjadi sumber material. Jumlah terpasang tidak boleh melebihi penerimaan lokasi, dan jumlah lulus uji tidak boleh melebihi jumlah terpasang. Hindari mencatat biaya pembelian yang sama lagi sebagai biaya aktual.",
         "approvalHelp": "Proyek masih menunggu persetujuan. Anda dapat menyusun RAB dan mengajukan dana; realisasi dicatat setelah proyek disetujui.",
-        "history": "Riwayat pengajuan, biaya, dan progres",
+        "history": "Riwayat realisasi biaya dan progres",
         "void": "Batalkan catatan",
         "voidReason": "Alasan pembatalan",
         "voided": "Dibatalkan",

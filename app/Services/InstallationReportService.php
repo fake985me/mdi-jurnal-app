@@ -16,6 +16,9 @@ class InstallationReportService
             || !InstallationBudgetLine::where('project_investment_id', $project->id)->exists()) return $data;
 
         $summary = $this->report($project)['summary'];
+        if ($project->relationLoaded('materials')) {
+            $data['materials'] = app(ProjectMaterialProgressService::class)->project($project->id, $project->materials)->toArray();
+        }
         return array_merge($data, [
             'delivery_progress' => $summary['delivery_progress'],
             'installation_progress' => $summary['installation_progress'],

@@ -66,18 +66,22 @@ class ProjectMaterial extends Model
 
     public function updateStatus()
     {
-        if ($this->quantity_installed >= $this->quantity_planned) {
-            $this->status = self::STATUS_INSTALLED;
-        } elseif ($this->quantity_received >= $this->quantity_planned) {
-            $this->status = self::STATUS_RECEIVED;
-        } elseif ($this->quantity_received > 0) {
-            $this->status = self::STATUS_PARTIAL;
-        } elseif ($this->quantity_ordered > 0) {
-            $this->status = self::STATUS_ORDERED;
-        } else {
-            $this->status = self::STATUS_PENDING;
-        }
+        $this->status = $this->calculatedStatus();
         $this->save();
+    }
+
+    public function calculatedStatus(): string
+    {
+        if ($this->quantity_installed >= $this->quantity_planned) {
+            return self::STATUS_INSTALLED;
+        } elseif ($this->quantity_received >= $this->quantity_planned) {
+            return self::STATUS_RECEIVED;
+        } elseif ($this->quantity_received > 0) {
+            return self::STATUS_PARTIAL;
+        } elseif ($this->quantity_ordered > 0) {
+            return self::STATUS_ORDERED;
+        }
+        return self::STATUS_PENDING;
     }
 
     public function calculateTotalPrice()

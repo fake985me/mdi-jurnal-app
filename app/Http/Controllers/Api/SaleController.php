@@ -87,6 +87,9 @@ class SaleController extends Controller
             $sales = $query->orderBy('created_at', 'desc')
                 ->paginate($request->per_page ?? 15);
             $sales->through(fn ($sale) => app(\App\Services\SalePaymentStatus::class)->append($sale));
+            $projectDelivery = app(\App\Services\ProjectDeliveryStatusService::class);
+            $sales->through(fn ($sale) => $projectDelivery->appendSale($sale));
+            $sales->through(fn ($sale) => $this->appendItemTypes($sale));
 
             return response()->json($sales);
         } catch (\Exception $e) {
@@ -271,7 +274,18 @@ class SaleController extends Controller
     public function show($id)
     {
         $sale = Sale::with(['items.product', 'salesPerson', 'user', 'warehouse', 'customer', 'payments', 'delivery'])->findOrFail($id);
+        app(\App\Services\ProjectDeliveryStatusService::class)->appendSale($sale);
+        $this->appendItemTypes($sale);
         return response()->json($sale);
+    }
+
+    private function appendItemTypes(Sale $sale): Sale
+    {
+        $sale->loadMissing('items.projectMaterial:id,is_service');
+        foreach ($sale->items as $item) {
+            $item->setAttribute('item_type', $item->projectMaterial?->is_service || $sale->sale_kind === 'service' ? 'service' : 'goods');
+        }
+        return $sale;
     }
 
     public function update(Request $request, $id)

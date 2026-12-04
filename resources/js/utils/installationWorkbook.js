@@ -254,6 +254,7 @@ export function buildInstallationEntriesTemplateWorkbook({
   projectCode = 'PROJECT',
   projectStatus = 'active',
   defaultDate = '',
+  entryScope = 'all',
 } = {}) {
   const wb = XLSX.utils.book_new();
   const dateStr = defaultDate || new Date().toISOString().slice(0, 10);
@@ -273,7 +274,7 @@ export function buildInstallationEntriesTemplateWorkbook({
   const starterRows = lines.length
     ? lines.map(line => {
       const isServiceOnly = Number(line.material_cost) <= 0 && Number(line.service_cost) > 0;
-      const defaultKind = projectStatus === 'pending'
+      const defaultKind = entryScope === 'requests' || (entryScope === 'all' && projectStatus === 'pending')
         ? 'request'
         : (isServiceOnly ? 'installation' : 'purchase');
       return [
@@ -289,7 +290,7 @@ export function buildInstallationEntriesTemplateWorkbook({
         '',
       ];
     })
-    : [['', '', '', 'request', dateStr, 'material', '', '', '', '']];
+    : [['', '', '', entryScope === 'realization' ? 'purchase' : 'request', dateStr, 'material', '', '', '', '']];
 
   const activitySheet = XLSX.utils.aoa_to_sheet([activityHeaders, ...starterRows]);
   activitySheet['!cols'] = [
@@ -322,7 +323,8 @@ export function buildInstallationEntriesTemplateWorkbook({
       Number(line.service_cost || 0),
     ]),
   ];
-  const guideSheet = XLSX.utils.aoa_to_sheet(guideRows);
+  const guideSheet = XLSX.utils.aoa_to_sheet(guideRows.filter(row =>
+    !VALID_KINDS.includes(row[0]) || entryScope === 'all' || (row[0] === 'request') === (entryScope === 'requests')));
   guideSheet['!cols'] = [
     { wch: 16 }, { wch: 46 }, { wch: 24 }, { wch: 16 }, { wch: 20 }, { wch: 24 },
   ];
@@ -332,7 +334,8 @@ export function buildInstallationEntriesTemplateWorkbook({
 
 export function downloadInstallationEntriesTemplate(options = {}) {
   const wb = buildInstallationEntriesTemplateWorkbook(options);
-  XLSX.writeFile(wb, `${safeFileCode(options.projectCode)}-template-aktivitas-instalasi.xlsx`);
+  const label = options.entryScope === 'requests' ? 'pengajuan' : options.entryScope === 'realization' ? 'realisasi' : 'aktivitas';
+  XLSX.writeFile(wb, `${safeFileCode(options.projectCode)}-template-${label}-instalasi.xlsx`);
 }
 
 function matchBudgetLineId(rawLineId, rawItemName, lines) {

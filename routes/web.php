@@ -14,6 +14,6 @@ use Illuminate\Support\Facades\Route;
 */
 
 Route::get('/{any}', function () {
-    return view('app');
-})->where('any', '^(?!api(?:/|$)).*');
+    return response()->view('app')->header('Cache-Control', 'no-store, max-age=0');
+})->where('any', '^(?!(?:api|build)(?:/|$)).*');
 

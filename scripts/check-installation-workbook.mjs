@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as XLSX from 'xlsx';
-import { readInstallationBudget, readInstallationEntries, buildInstallationBudgetTemplateWorkbook } from '../resources/js/utils/installationWorkbook.js';
+import { readInstallationBudget, readInstallationEntries, buildInstallationBudgetTemplateWorkbook, buildInstallationEntriesTemplateWorkbook } from '../resources/js/utils/installationWorkbook.js';
 
 const workbook = XLSX.utils.book_new();
 const sheet = { '!ref': 'C3:U9', D3: { t: 's', v: 'Item Material' }, E3: { t: 's', v: 'Satuan' }, G3: { t: 's', v: 'Volume' } };
@@ -32,7 +32,7 @@ assert.equal(compact[20].material_cost,650000);
 const activities=readInstallationEntries(readFileSync('template-aktivitas-instalasi.xlsx'),compact.map((line,index)=>({...line,id:index+1})));
 assert.equal(activities.length,6);
 assert.deepEqual(activities.map(entry=>entry.quantity),[1,6,1,200,600,5000]);
-assert.ok(activities.every(entry=>entry.kind==='request'));
+assert.ok(activities.every(entry=>['request','purchase','stock','delivery','installation','testing','expense'].includes(entry.kind)));
 const generated = readInstallationBudget(XLSX.write(buildInstallationBudgetTemplateWorkbook(),{type:'buffer',bookType:'xlsx'}));
 assert.equal(generated.length,2);assert.equal(generated[0].quantity,100);assert.equal(generated[0].material_cost,8500);assert.equal(generated[1].service_price,3500000);
 
@@ -47,3 +47,11 @@ if (process.argv[2]) {
   console.log(`PASS source workbook: ${rows.length} RAB rows; material, labor and quotation totals match Report`);
 }
 console.log('PASS workbook mapping, fractional volume, zero-cost breakdown rows and unsupported format');
+for (const scope of ['requests', 'realization']) {
+  const template = buildInstallationEntriesTemplateWorkbook({lines: [{id: 1, name: 'Cable', unit: 'm', quantity: 10}], entryScope: scope});
+  const rows = XLSX.utils.sheet_to_json(template.Sheets.Activities);
+  assert.equal(rows[0].Activity, scope === 'requests' ? 'request' : 'purchase');
+  const guide = XLSX.utils.sheet_to_json(template.Sheets.Panduan_RAB, {header: 1});
+  assert.equal(guide.some(row => row[0] === 'request'), scope === 'requests');
+  assert.equal(guide.some(row => row[0] === 'purchase'), scope === 'realization');
+}

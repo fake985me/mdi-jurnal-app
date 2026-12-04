@@ -15,6 +15,7 @@ class ProjectMaterialController extends Controller
             ->orderBy('sort_order')
             ->orderBy('name')
             ->get();
+        $materials = app(\App\Services\ProjectMaterialProgressService::class)->project($project->id, $materials);
 
         $shippable = $materials->filter(fn ($m) => !$m->is_service);
         $stats = [
@@ -23,6 +24,7 @@ class ProjectMaterialController extends Controller
             'pending' => $materials->where('status', 'pending')->count(),
             'ordered' => $materials->where('status', 'ordered')->count(),
             'received' => $materials->where('status', 'received')->count(),
+            'partial' => $materials->where('status', 'partial')->count(),
             'installed' => $materials->where('status', 'installed')->count(),
             'delivery_progress' => $shippable->isEmpty() ? 0 : 
                 round($shippable->sum('quantity_received') / max($shippable->sum('quantity_planned'), 1) * 100),
@@ -59,6 +61,11 @@ class ProjectMaterialController extends Controller
         return $material->only(['id', 'name', 'unit', 'quantity_planned', 'quantity_ordered', 'quantity_received', 'quantity_installed', 'unit_price', 'total_price', 'status']);
     }
 
+    private function progress(ProjectMaterial $material): ProjectMaterial
+    {
+        return app(\App\Services\ProjectMaterialProgressService::class)->project($material->project_investment_id, collect([$material]))->first();
+    }
+
     private function record(ProjectMaterial $material, string $action, ?array $before): void
     {
         ProjectProgressLog::logChange($material->project_investment_id, 'material', $action,
@@ -92,7 +99,8 @@ class ProjectMaterialController extends Controller
             $material = ProjectMaterial::lockForUpdate()->findOrFail($material->id);
             $before = $this->snapshot($material);
             $quantity = $data['quantity_planned'] ?? $material->quantity_planned;
-            abort_if($quantity < $material->quantity_received || $quantity < $material->quantity_installed, 422, 'Quantity cannot be below received or installed quantity.');
+            $progress = $this->progress($material);
+            abort_if($quantity < $progress->quantity_received || $quantity < $progress->quantity_installed, 422, 'Quantity cannot be below received or installed quantity.');
             $shipment = DeliveryFulfillment::where('request_key', 'material-'.$material->id)->first();
             abort_if($quantity != $material->quantity_planned && $shipment && $shipment->status !== 'preparing', 422, 'Shipment quantities are locked after shipping.');
             $data['total_price'] = round($quantity * ($data['unit_price'] ?? $material->unit_price), 2);
@@ -100,7 +108,7 @@ class ProjectMaterialController extends Controller
             $project->calculateTotalValue();
             app(\App\Services\ProjectSaleSyncService::class)->sync($project->id, auth()->id());
             $this->record($material, 'material_updated', $before);
-            return response()->json($material);
+            return response()->json($this->progress($material));
         });
     }
 
@@ -111,12 +119,14 @@ class ProjectMaterialController extends Controller
         return DB::transaction(function () use ($material, $data) {
             $this->project($material->project_investment_id);
             $material = ProjectMaterial::lockForUpdate()->findOrFail($material->id);
-            abort_if(isset($data['quantity_received']) && $data['quantity_received'] != $material->quantity_received, 422, 'Confirm receipt manually in Deliveries.');
-            abort_if(($data['quantity_installed'] ?? $material->quantity_installed) > $material->quantity_received || ($data['quantity_ordered'] ?? $material->quantity_ordered) > $material->quantity_planned, 422, 'Material quantities are inconsistent.');
+            $progress = $this->progress($material);
+            abort_if(isset($data['quantity_received']) && $data['quantity_received'] != $progress->quantity_received, 422, 'Confirm receipt manually in Deliveries.');
+            unset($data['quantity_received']);
+            abort_if(($data['quantity_installed'] ?? $progress->quantity_installed) > $progress->quantity_received || ($data['quantity_ordered'] ?? $material->quantity_ordered) > $material->quantity_planned, 422, 'Material quantities are inconsistent.');
             $before = $this->snapshot($material);
             $material->update($data); $material->updateStatus();
             $this->record($material, 'material_quantities', $before);
-            return response()->json($material);
+            return response()->json($this->progress($material));
         });
     }
 
@@ -126,7 +136,8 @@ class ProjectMaterialController extends Controller
             $project = $this->project($material->project_investment_id);
             $material = ProjectMaterial::lockForUpdate()->findOrFail($material->id);
             $shipment = DeliveryFulfillment::where('request_key', 'material-'.$material->id)->first();
-            abort_if($material->quantity_received > 0 || $material->quantity_installed > 0 || ($shipment && !in_array($shipment->status, ['preparing', 'cancelled'], true)), 422, 'Received or shipped materials must remain in the register.');
+            $progress = $this->progress($material);
+            abort_if($progress->quantity_received > 0 || $progress->quantity_installed > 0 || ($shipment && !in_array($shipment->status, ['preparing', 'cancelled'], true)), 422, 'Received or shipped materials must remain in the register.');
             $this->record($material, 'material_deleted', $this->snapshot($material));
             $material->delete(); $project->calculateTotalValue();
             app(\App\Services\ProjectSaleSyncService::class)->sync($project->id, auth()->id());

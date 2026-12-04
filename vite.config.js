@@ -32,6 +32,8 @@ export default defineConfig({
         include: ["apexcharts", "vue3-apexcharts"],
     },
     build: {
+        // Open tabs can still request chunks from the preceding build.
+        emptyOutDir: false,
         chunkSizeWarningLimit: 1500, // Naikkan batas dari default 500 KB → 1.5MB
         rollupOptions: {
             output: {

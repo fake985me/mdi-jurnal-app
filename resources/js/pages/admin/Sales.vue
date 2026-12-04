@@ -97,7 +97,7 @@
               &rarr;
             </button>
             <span class="ml-2 text-xs text-slate-400">
-              {{ filteredSales.length === 0 ? 0 : ((currentPage - 1) * pageSize) + 1 }}–{{ Math.min(currentPage *
+              {{ filteredSales.length === 0 ? 0 : ((currentPage - 1) * pageSize) + 1 }}â€“{{ Math.min(currentPage *
                 pageSize,
               filteredSales.length) }}
               / {{ filteredSales.length }}
@@ -174,25 +174,25 @@
               <th class="px-3 py-3 w-8"></th>
               <th class="px-4 py-3 text-left cursor-pointer select-none" @click="setSort('invoice_number')">
                 {{ $t('sales.invoice') }} <span v-if="sortKey === 'invoice_number'" class="text-[10px] text-indigo-500">{{ sortDir > 0 ?
-                  '▲'
-                  : '▼'
+                  'â–²'
+                  : 'â–¼'
                   }}</span>
               </th>
               <th class="px-4 py-3 text-left cursor-pointer select-none" @click="setSort('customer_name')">
                 {{ $t('sales.customer') }} <span v-if="sortKey === 'customer_name'" class="text-[10px] text-indigo-500">{{ sortDir > 0 ?
-                  '▲'
-                  : '▼'
+                  'â–²'
+                  : 'â–¼'
                   }}</span>
               </th>
               <th class="px-4 py-3 text-left cursor-pointer select-none" @click="setSort('sale_date')">
-                {{ $t('sales.date') }} <span v-if="sortKey === 'sale_date'" class="text-[10px] text-indigo-500">{{ sortDir > 0 ? '▲'
-                  : '▼'
+                {{ $t('sales.date') }} <span v-if="sortKey === 'sale_date'" class="text-[10px] text-indigo-500">{{ sortDir > 0 ? 'â–²'
+                  : 'â–¼'
                 }}</span>
               </th>
               <th class="px-4 py-3 text-left">{{ $t('salesBilling.salesPerson') }}</th>
               <th class="px-4 py-3 text-left">{{ $t('sales.product') }}</th>
               <th class="px-4 py-3 text-left cursor-pointer select-none" @click="setSort('status')">
-                {{ $t('projectInvestment.materials.status') }} <span v-if="sortKey === 'status'" class="text-[10px] text-indigo-500">{{ sortDir > 0 ? '▲' : '▼'
+                {{ $t('projectInvestment.materials.status') }} <span v-if="sortKey === 'status'" class="text-[10px] text-indigo-500">{{ sortDir > 0 ? 'â–²' : 'â–¼'
                 }}</span>
               </th>
               <th class="px-4 py-3 text-left">{{ $t('sales.tax') }}</th>
@@ -200,8 +200,8 @@
               <th class="px-4 py-3 text-left">{{ $t('salesBilling.dueDate') }}</th>
               <th class="px-4 py-3 text-left">{{ $t('sales.delivery') }}</th>
               <th class="px-4 py-3 text-right cursor-pointer select-none" @click="setSort('grand_total')">
-                {{ $t('sales.total') }} <span v-if="sortKey === 'grand_total'" class="text-[10px] text-indigo-500">{{ sortDir > 0 ? '▲' :
-                  '▼'
+                {{ $t('sales.total') }} <span v-if="sortKey === 'grand_total'" class="text-[10px] text-indigo-500">{{ sortDir > 0 ? 'â–²' :
+                  'â–¼'
                 }}</span>
               </th>
               <th class="px-4 py-3 text-right">{{ $t('sales.actions') }}</th>
@@ -238,7 +238,7 @@
                 <td class="px-4 py-3">
                   <template v-if="sale.items && sale.items.length">
                     <div v-for="(item, i) in sale.items.slice(0, 2)" :key="i" class="text-xs text-slate-700">
-                      {{ item.product ? item.product.title : (item.description || $t('sales.product')) }} <span class="text-slate-400">x{{ item.quantity
+                      {{ item.product ? item.product.title : (item.description || $t('sales.product')) }} <span v-if="item.item_type === 'service'" class="ml-1 rounded bg-purple-50 px-1 text-purple-700">{{ $t('saleItemGroups.service') }}</span> <span class="text-slate-400">x{{ item.quantity
                       }}</span>
                     </div>
                     <div v-if="sale.items.length > 2" class="text-[11px] text-slate-400">+{{ sale.items.length - 2 }}
@@ -266,7 +266,11 @@
                 </td>
                 <td class="px-4 py-3 whitespace-nowrap text-slate-700">{{ formatDate(sale.payment_due_date) }}</td>
                 <td class="px-4 py-3">
-                  <span v-if="sale.delivery"
+                  <div v-if="sale.project_delivery">
+                    <span class="inline-flex rounded-full px-2 py-0.5 text-xs font-medium" :class="sale.project_delivery.status === 'delivered' ? 'bg-teal-50 text-teal-700' : 'bg-amber-50 text-amber-700'">{{ $t(`projectDelivery.${sale.project_delivery.status}`) }}</span>
+                    <p class="mt-1 text-xs text-slate-500">{{ $t('projectDelivery.lines', { completed: sale.project_delivery.completed_lines, total: sale.project_delivery.total_lines }) }}</p>
+                  </div>
+                  <span v-else-if="sale.delivery"
                     class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium bg-teal-50 text-teal-700 ring-1 ring-teal-200">
                     &#128666; {{ sale.delivery.tracking_number }}
                   </span>
@@ -277,7 +281,7 @@
                 </td>
                 <td class="px-4 py-3 text-right" @click.stop>
                   <div class="flex justify-end gap-1.5 flex-wrap">
-                    <button v-if="sale.sale_kind !== 'service' && !sale.delivery && ['pending', 'completed'].includes(sale.status)"
+                    <button v-if="sale.sale_kind !== 'service' && !sale.delivery && !sale.project_delivery && ['pending', 'completed'].includes(sale.status)"
                       @click="$router.push({ name: 'SalesEdit', params: { id: sale.id } })"
                       class="px-2 py-1 text-xs rounded-lg bg-teal-50 text-teal-700 hover:bg-teal-100 font-medium">
                       {{ $t('sales.addDelivery') }}
@@ -300,16 +304,19 @@
                     <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
                       <div class="border border-slate-200 rounded-xl bg-white p-3">
                         <div class="text-xs uppercase text-slate-500 font-bold mb-2">{{ $t('ui.orderedProducts') }}</div>
-                        <ul class="space-y-1 text-sm">
-                          <li v-for="item in (sale.items || [])" :key="item.id"
+                        <div v-for="group in saleItemGroups(sale)" :key="group.kind" class="mt-3">
+                          <h4 class="mb-2 text-xs font-semibold text-slate-500">{{ $t(`saleItemGroups.${group.kind}`) }}</h4>
+                          <ul class="space-y-1 text-sm">
+                          <li v-for="item in group.items" :key="item.id"
                             class="flex items-center justify-between text-slate-700">
                             <span class="truncate mr-2">{{ item.product ? item.product.title : (item.description || item.product_name ||
                               $t('sales.product'))
                             }}</span>
                             <span class="text-slate-400 shrink-0">x {{ item.quantity }}</span>
                           </li>
-                          <li v-if="!sale.items || !sale.items.length" class="text-slate-400">{{ $t('ui.noItems') }}</li>
-                        </ul>
+                          </ul>
+                        </div>
+                        <p v-if="!sale.items?.length" class="text-sm text-slate-400">{{ $t('ui.noItems') }}</p>
                       </div>
                       <div class="border border-slate-200 rounded-xl bg-white p-3">
                         <div class="text-xs uppercase text-slate-500 font-bold mb-2">{{ $t('ui.transactionInformation') }}</div>
@@ -476,7 +483,7 @@ const visiblePages = computed(() => {
 const allTotal = computed(() => allSales.value.reduce((s, x) => s + (Number(x.grand_total || x.total_amount) || 0), 0))
 const filteredTotal = computed(() => filteredSales.value.reduce((s, x) => s + (Number(x.grand_total || x.total_amount) || 0), 0))
 
-// ── Pie / Donut chart data ───────────────────────────────────
+// â”€â”€ Pie / Donut chart data â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 const salesStats = computed(() => {
   const statuses = [
     { key: 'pending', label: uiText("Menunggu"), color: '#3b82f6', cardClass: 'border-blue-500/20 bg-blue-500/6' },
@@ -529,6 +536,7 @@ const formatDate = (d) => {
 }
 const formatInt = (n) => Number(n || 0).toLocaleString(uiLocale())
 const taxDisplayName = (code) => { const names = { ppn: 'PPN', pph23: 'PPh 23' }; return names[code] || (code ? code.toUpperCase() : '') }
+const saleItemGroups = sale => ['goods', 'service'].map(kind => ({ kind, items: (sale.items || []).filter(item => (item.item_type || (sale.sale_kind === 'service' ? 'service' : 'goods')) === kind) })).filter(group => group.items.length);
 const capitalize = (s) => s ? s.charAt(0).toUpperCase() + s.slice(1) : ''
 
 const avatarColors = ['bg-rose-500', 'bg-violet-600', 'bg-emerald-500', 'bg-cyan-600', 'bg-sky-600', 'bg-amber-600', 'bg-indigo-600', 'bg-pink-600']

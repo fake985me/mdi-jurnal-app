@@ -1,4 +1,14 @@
 {
+    "projectWorkspace": {"tab": "Materials & Tasks", "item": "Material / Work", "materialUnitPrice": "Material price / unit", "serviceUnitPrice": "Service price / unit", "serviceValue": "Service value", "deleteMaterial": "Remove material", "deleteService": "Remove service"},
+    "saleItemGroups": {"goods": "Goods / Materials", "service": "Services"},
+    "projectDelivery": {
+        "partial": "Partial",
+        "delivered": "Complete",
+        "preparing": "Not yet delivered",
+        "shipped": "Shipped",
+        "lines": "{completed} of {total} material items complete",
+        "batchReceived": "This shipment is received; project delivery is incomplete."
+    },
     "rmaTabs": {
         "navigation": "RMA Management sections",
         "claims": "RMA Claims"
@@ -2453,7 +2463,8 @@
         "tabs": {
             "report": "Report",
             "budget": "Budget & quantities",
-            "journal": "Requests, costs & progress"
+            "requests": "Funding requests",
+            "journal": "Actual costs & progress"
         },
         "empty": "No installation budget yet. Add materials and work with planned quantities and unit costs.",
         "addLine": "Add budget row",
@@ -2501,6 +2512,14 @@
         "billingHelp": "This is an estimate, not an invoice or actual profit. Progress claims follow the customer agreement. Tax, retention, deposits and prior invoices are not deducted.",
         "weights": "Stage weights for billing estimates",
         "weightsHelp": "Weights must total 100%. Follow the project agreement. Service-only rows use installation and testing weights, normalized to 100%.",
+        "requestHistory": "Funding request history",
+        "addRequest": "Create funding request",
+        "requestsHelp": "Record requested material or labor quantities and funds here. Requests do not record actual costs or completed work.",
+        "realizationHelp": "Record actual purchases, office stock, material receipts, installation, testing and expenses here. Funding requests are managed in their own tab.",
+        "importRequestsTitle": "Import funding requests from Excel (.xlsx)",
+        "importRequestsHelp": "Download the request template and fill in requested quantities and amounts. Only funding requests are reviewed and saved in this tab.",
+        "importRealizationHelp": "Import purchases, office stock, deliveries, installation, testing or actual expenses. Funding requests in the file appear in the Funding requests tab.",
+        "otherImportedRows": "The file also contains {count} rows for the other tab. Review them there before saving.",
         "addEntry": "Record project activity",
         "chooseItem": "Select budget row",
         "activity": "Activity",
@@ -2525,9 +2544,9 @@
             "testing": "Testing passed",
             "expense": "Actual material / labor expense"
         },
-        "entryHelp": "Enter additional quantities, not cumulative totals. Purchases and office stock provide material availability; site receipts cannot exceed it. Installed ? at site, tested ? installed. Service-only work does not require delivery. Do not record the same purchase cost again as an expense.",
+        "entryHelp": "Enter additional quantities, not cumulative totals. Purchases, office stock and confirmed dispatches establish material availability. Installed quantities cannot exceed site receipts, and tested quantities cannot exceed installed quantities. Do not record the same purchase cost again as an expense.",
         "approvalHelp": "This project is pending approval. Prepare the budget and funding requests now; record actual costs and progress after approval.",
-        "history": "Funding, cost and progress history",
+        "history": "Actual cost and progress history",
         "void": "Void entry",
         "voidReason": "Reason for voiding",
         "voided": "Voided",

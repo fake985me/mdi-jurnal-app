@@ -99,6 +99,25 @@ class ProjectCreationTest extends TestCase
         $this->assertNotNull(collect($requests)->firstWhere('id', 'material-'.ProjectMaterial::first()->id));
     }
 
+    public function test_identically_named_material_and_service_have_distinct_sale_item_types(): void
+    {
+        $this->postJson('/api/project-investments', $this->payload())->assertCreated();
+        foreach ([false, true] as $service) {
+            $this->postJson('/api/project-investments/1/materials', ['name' => 'Rack 42U', 'unit' => 'Unit',
+                'quantity_planned' => 1, 'unit_price' => $service ? 750000 : 11375000, 'is_service' => $service])->assertCreated();
+        }
+        $before = Sale::first()->grand_total;
+        foreach (['/api/sales/1', '/api/sales'] as $url) {
+            $response = $this->getJson($url)->assertOk()->json();
+            $sale = $url === '/api/sales' ? $response['data'][0] : $response;
+            $rack = collect($sale['items'])->where('description', 'Rack 42U')->values();
+            $this->assertSame(['goods', 'service'], $rack->pluck('item_type')->all());
+            $this->assertSame([1, 1], $rack->pluck('quantity')->all());
+            $this->assertEquals($before, $sale['grand_total']);
+        }
+        $this->assertDatabaseCount('sale_items', 3);
+    }
+
     public function test_materials_added_later_appear_in_items_and_updates_are_not_double_counted(): void
     {
         $this->postJson('/api/project-investments', $this->payload())->assertCreated();
@@ -346,10 +365,85 @@ class ProjectCreationTest extends TestCase
         $this->putJson('/api/delivery-groups/1', ['status' => 'shipped'])->assertOk();
         $this->putJson('/api/delivery-groups/1', ['status' => 'delivered'])->assertOk();
         $this->putJson('/api/delivery-groups/1', ['status' => 'delivered'])->assertOk();
+        $this->getJson('/api/delivery-requests')->assertOk()->assertJsonPath('data.0.status', 'delivered');
         $this->assertEquals(9000, (float) $line->entries()->where('kind', 'delivery')->sum('quantity'));
         $this->assertSame(2, $line->entries()->where('kind', 'delivery')->count());
         $this->assertSame(0, StockTransaction::count());
         $this->assertEquals(0, $line->entries()->whereIn('kind', ['purchase', 'stock', 'expense'])->count());
+    }
+
+    public function test_project_delivery_stays_partial_until_every_material_quantity_is_received(): void
+    {
+        [$line, $first] = $this->installationRequestFixture();
+        (require database_path('migrations/2026_11_25_000002_create_delivery_groups.php'))->up();
+        $second = $first->replicate(); $second->quantity = 1000; $second->save();
+        $this->postJson('/api/delivery-groups', ['request_keys' => ['installation-'.$first->id, 'installation-'.$second->id],
+            'recipient' => 'Existing client', 'destination' => 'Project site'])->assertCreated();
+        $this->putJson('/api/delivery-groups/1', ['status' => 'shipped'])->assertOk();
+        $this->getJson('/api/sales/1')->assertOk()->assertJsonPath('project_delivery.status', 'shipped');
+        $this->putJson('/api/delivery-groups/1', ['status' => 'delivered'])->assertOk();
+        $this->getJson('/api/delivery-requests')->assertOk()->assertJsonPath('data.0.status', 'delivered')
+            ->assertJsonMissingPath('data.0.display_status');
+        $this->getJson('/api/sales')->assertOk()->assertJsonPath('data.0.project_delivery.status', 'partial')
+            ->assertJsonPath('data.0.project_delivery.completed_lines', 0)->assertJsonPath('data.0.project_delivery.total_lines', 1);
+        $last = $first->replicate(); $last->quantity = 3000; $last->save();
+        $path = '/api/delivery-requests/installation-'.$last->id.'/status';
+        $this->putJson($path, ['status' => 'shipped'])->assertOk();
+        $this->getJson('/api/sales/1')->assertOk()->assertJsonPath('project_delivery.status', 'partial');
+        $this->putJson($path, ['status' => 'delivered'])->assertOk();
+        $this->getJson('/api/sales/1')->assertOk()->assertJsonPath('project_delivery.status', 'delivered')
+            ->assertJsonPath('project_delivery.completed_lines', 1);
+        $rows = collect($this->getJson('/api/delivery-requests')->assertOk()->json('data'));
+        $this->assertSame('delivered', $rows->firstWhere('id', 'shipment-1')['status']);
+        // Another material remains outstanding even if all previously shipped items are complete.
+        \App\Models\InstallationBudgetLine::create(['project_investment_id' => 1, 'name' => 'Rack', 'unit' => 'Unit',
+            'quantity' => 1, 'material_cost' => 100, 'service_cost' => 0]);
+        $this->getJson('/api/sales/1')->assertOk()->assertJsonPath('project_delivery.status', 'partial')
+            ->assertJsonPath('project_delivery.total_lines', 2);
+    }
+
+    public function test_material_register_reads_request_receipts_with_partial_and_complete_status(): void
+    {
+        [$line, $request] = $this->installationRequestFixture();
+        $path = '/api/delivery-requests/installation-'.$request->id.'/status';
+        $this->putJson($path, ['status' => 'shipped'])->assertOk();
+        $this->putJson($path, ['status' => 'delivered'])->assertOk();
+        $this->getJson('/api/project-investments/1/materials')->assertOk()
+            ->assertJsonPath('materials.0.quantity_received', 5000)->assertJsonPath('materials.0.status', 'partial')
+            ->assertJsonPath('stats.partial', 1);
+        $this->getJson('/api/project-investments/1')->assertOk()->assertJsonPath('materials.0.quantity_received', 5000);
+        $this->putJson('/api/project-materials/1', ['quantity_planned' => 4999])->assertUnprocessable();
+        $this->deleteJson('/api/project-materials/1')->assertUnprocessable();
+        $remaining = $request->replicate(); $remaining->quantity = 4000; $remaining->save();
+        $path = '/api/delivery-requests/installation-'.$remaining->id.'/status';
+        $this->putJson($path, ['status' => 'shipped'])->assertOk();
+        $this->putJson($path, ['status' => 'delivered'])->assertOk();
+        $this->getJson('/api/project-investments/1/materials')->assertOk()
+            ->assertJsonPath('materials.0.quantity_received', 9000)->assertJsonPath('materials.0.status', 'received');
+        $this->assertEquals(0, ProjectMaterial::first()->quantity_received, 'Read projection must not create a second receipt source');
+        $this->postJson('/api/project-materials/1/quantities', ['quantity_installed' => 1000])->assertOk()
+            ->assertJsonPath('quantity_received', 9000)->assertJsonPath('quantity_installed', 1000);
+    }
+
+    public function test_linked_receipts_keep_repeated_materials_and_services_separate_and_respect_voids(): void
+    {
+        [$line, $request] = $this->installationRequestFixture();
+        $line->update(['progress_source' => 'material-1']);
+        $other = ProjectMaterial::create(['project_investment_id' => 1, 'name' => 'Cable', 'unit' => 'Meter',
+            'quantity_planned' => 200, 'quantity_received' => 0, 'quantity_installed' => 0, 'unit_price' => 10, 'status' => 'pending']);
+        $service = ProjectMaterial::create(['project_investment_id' => 1, 'name' => 'Cable', 'unit' => 'Meter',
+            'is_service' => true, 'quantity_planned' => 9000, 'quantity_received' => 0, 'quantity_installed' => 0, 'status' => 'pending']);
+        $otherLine = $line->replicate(); $otherLine->quantity = 200; $otherLine->progress_source = 'material-'.$other->id; $otherLine->save();
+        $receipt = \App\Models\InstallationEntry::create(['project_investment_id' => 1, 'installation_budget_line_id' => $otherLine->id,
+            'kind' => 'delivery', 'quantity' => 100, 'amount' => 0, 'entry_date' => '2026-12-04', 'user_id' => 1]);
+        $rows = collect($this->getJson('/api/project-investments/1/materials')->assertOk()->json('materials'))->keyBy('id');
+        $this->assertEquals(0, $rows[1]['quantity_received']);
+        $this->assertEquals(100, $rows[$other->id]['quantity_received']);
+        $this->assertEquals(0, $rows[$service->id]['quantity_received']);
+        $this->postJson('/api/project-investments/1/installation/entries/'.$receipt->id.'/void', ['reason' => 'Incorrect receipt'])->assertOk();
+        $rows = collect($this->getJson('/api/project-investments/1/materials')->assertOk()->json('materials'))->keyBy('id');
+        $this->assertEquals(0, $rows[$other->id]['quantity_received']);
+        $this->assertSame('pending', $rows[$other->id]['status']);
     }
 
     public function test_multiple_requests_cannot_dispatch_more_than_the_rab_volume(): void

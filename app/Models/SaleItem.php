@@ -43,4 +43,9 @@ class SaleItem extends Model
     {
         return $this->belongsTo(Product::class);
     }
+
+    public function projectMaterial()
+    {
+        return $this->belongsTo(ProjectMaterial::class);
+    }
 }

@@ -1,5 +1,6 @@
 import { createRouter, createWebHistory } from "vue-router";
 import { useAuthStore } from "../stores/auth";
+import { recoverPageLoad } from "../utils/pageLoadError";
 
 const routes = [
     {
@@ -370,6 +371,10 @@ const router = createRouter({
 });
 
 // Navigation guards
+router.onError((error, to) => {
+    recoverPageLoad(error, to?.fullPath);
+});
+
 router.beforeEach(async (to, from, next) => {
     const authStore = useAuthStore();
 

@@ -11,14 +11,11 @@
             <button @click="activeTab = 'items'" :class="['px-4 py-2 text-sm font-medium border-b-2 whitespace-nowrap', activeTab === 'items' ? 'border-purple-600 text-purple-600' : 'border-transparent text-gray-500 hover:text-gray-700']">
               {{ t('projectInvestment.tabs.items') }} ({{ selectedProject?.item_register?.length ?? ((selectedProject?.items?.length || 0) + (selectedProject?.materials?.length || 0)) }})
             </button>
-            <button @click="activeTab = 'materials'; loadMaterials()" :class="['px-4 py-2 text-sm font-medium border-b-2 whitespace-nowrap', activeTab === 'materials' ? 'border-purple-600 text-purple-600' : 'border-transparent text-gray-500 hover:text-gray-700']">
-              {{ t('projectInvestment.tabs.materials') }} ({{ selectedProject?.materials?.length || 0 }})
+            <button @click="openMaterials" :class="['px-4 py-2 text-sm font-medium border-b-2 whitespace-nowrap', activeTab === 'materials' ? 'border-purple-600 text-purple-600' : 'border-transparent text-gray-500 hover:text-gray-700']">
+              {{ t('projectWorkspace.tab') }} ({{ groupProjectMaterials(selectedProject?.materials || []).length }})
             </button>
             <button @click="activeTab = 'progress'" :class="['px-4 py-2 text-sm font-medium border-b-2 whitespace-nowrap', activeTab === 'progress' ? 'border-purple-600 text-purple-600' : 'border-transparent text-gray-500 hover:text-gray-700']">
               {{ t('projectInvestment.tabs.progress') }}
-            </button>
-            <button @click="activeTab = 'tasks'; loadTasks()" :class="['px-4 py-2 text-sm font-medium border-b-2 whitespace-nowrap', activeTab === 'tasks' ? 'border-purple-600 text-purple-600' : 'border-transparent text-gray-500 hover:text-gray-700']">
-              {{ t('projectInvestment.tabs.tasks') }} ({{ taskStats.total || 0 }})
             </button>
             <button @click="activeTab = 'history'" :class="['px-4 py-2 text-sm font-medium border-b-2 whitespace-nowrap', activeTab === 'history' ? 'border-purple-600 text-purple-600' : 'border-transparent text-gray-500 hover:text-gray-700']">{{ $t('ui.itemHistory') }}</button>
           </nav>
@@ -92,12 +89,13 @@
         <div v-show="activeTab === 'materials'" class="space-y-4">
           <p class="text-sm text-blue-700">{{ t('projectManual.materialsHelp') }}</p>
           <!-- Materials Stats -->
-          <div class="grid grid-cols-2 sm:grid-cols-5 gap-2 text-center text-xs">
-            <div class="p-2 bg-gray-50 rounded"><span class="font-bold">{{ materialStats.total_count || 0 }}</span> {{ $t('sales.total') }}</div>
-            <div class="p-2 bg-yellow-50 rounded"><span class="font-bold text-yellow-600">{{ materialStats.pending || 0 }}</span> {{ $t('labels.pending') }}</div>
-            <div class="p-2 bg-blue-50 rounded"><span class="font-bold text-blue-600">{{ materialStats.ordered || 0 }}</span> {{ $t('projectInvestment.materials.statusOrdered') }}</div>
-            <div class="p-2 bg-green-50 rounded"><span class="font-bold text-green-600">{{ materialStats.received || 0 }}</span> {{ $t('labels.received') }}</div>
-            <div class="p-2 bg-purple-50 rounded"><span class="font-bold text-purple-600">{{ materialStats.installed || 0 }}</span> {{ $t('projectInvestment.materials.statusInstalled') }}</div>
+          <div class="grid grid-cols-2 sm:grid-cols-6 gap-2 text-center text-xs">
+            <div class="p-2 bg-gray-50 rounded"><span class="font-bold">{{ materialRows.length }}</span> {{ $t('sales.total') }}</div>
+            <div class="p-2 bg-yellow-50 rounded"><span class="font-bold text-yellow-600">{{ materialRowStats.pending || 0 }}</span> {{ $t('labels.pending') }}</div>
+            <div class="p-2 bg-blue-50 rounded"><span class="font-bold text-blue-600">{{ materialRowStats.ordered || 0 }}</span> {{ $t('projectInvestment.materials.statusOrdered') }}</div>
+            <div class="p-2 bg-amber-50 rounded"><span class="font-bold text-amber-600">{{ materialRowStats.partial || 0 }}</span> {{ t('labels.partial') }}</div>
+            <div class="p-2 bg-green-50 rounded"><span class="font-bold text-green-600">{{ materialRowStats.received || 0 }}</span> {{ $t('labels.received') }}</div>
+            <div class="p-2 bg-purple-50 rounded"><span class="font-bold text-purple-600">{{ materialRowStats.installed || 0 }}</span> {{ $t('projectInvestment.materials.statusInstalled') }}</div>
           </div>
 
           <router-link to="/dashboard/deliveries" class="block text-sm text-indigo-600">{{ $t('projectShipping.manualHint') }}</router-link>
@@ -112,43 +110,34 @@
 
           <!-- Materials Table -->
           <div v-if="loadingMaterials" class="text-center py-4 text-gray-500">{{ $t('ui.loadingMaterials') }}</div>
-          <table v-else-if="materials.length" class="min-w-full text-sm">
-            <thead class="bg-gray-50">
-              <tr>
-                <th class="px-3 py-2 text-left">{{ $t('projectInvestment.materials.title') }}</th>
-                <th class="px-3 py-2 text-center">{{ $t('projectInvestment.materials.planned') }}</th>
-                <th class="px-3 py-2 text-right">{{ $t('projectShipping.unitPrice') }}</th><th class="px-3 py-2 text-right">{{ $t('projectShipping.total') }}</th>
-                <th class="px-3 py-2 text-center">{{ $t('labels.received') }}</th>
-                <th class="px-3 py-2 text-center">{{ $t('projectInvestment.materials.statusInstalled') }}</th>
-                <th class="px-3 py-2 text-center">{{ $t('projectInvestment.materials.status') }}</th>
-                <th class="px-3 py-2 text-right">{{ $t('sales.actions') }}</th>
-              </tr>
-            </thead>
-            <tbody class="divide-y">
-              <tr v-for="mat in materials" :key="mat.id">
-                <td class="px-3 py-2">
-                  <div class="font-medium flex items-center gap-2">
-                    <span>{{ mat.name }}</span>
-                    <span v-if="mat.is_service" class="rounded-full bg-indigo-100 px-2 py-0.5 text-[11px] font-semibold text-indigo-700">{{ $t('projectService.badge') }}</span>
-                  </div>
-                  <div class="text-xs text-gray-500">{{ mat.specification || mat.unit }}</div>
-                </td>
-                <td class="px-3 py-2 text-center">{{ mat.quantity_planned }}</td>
-                <td class="px-3 py-2 text-right"><input v-model.number="mat.unit_price" @change="updateMaterialPrice(mat)" type="number" min="0" step="0.01" :aria-label="$t('projectShipping.unitPrice')" class="input w-32 text-right" /></td>
-                <td class="px-3 py-2 text-right">{{ formatCurrency(mat.total_price) }}</td>
-                <td class="px-3 py-2 text-center">{{ mat.quantity_received }}</td>
-                <td class="px-3 py-2 text-center">
-                  <input v-model.number="mat.quantity_installed" @change="updateMaterialQty(mat)" type="number" min="0" :max="mat.quantity_received" class="w-16 text-center input py-1 text-sm" />
-                </td>
-                <td class="px-3 py-2 text-center">
-                  <span :class="getMaterialStatusBadge(mat.status)" class="px-2 py-0.5 text-xs rounded">{{ $label(mat.status) }}</span>
-                </td>
-                <td class="px-3 py-2 text-right">
-                  <button @click="deleteMaterial(mat)" class="text-red-600 hover:text-red-800">×</button>
-                </td>
-              </tr>
-            </tbody>
+          <div v-else-if="materialRows.length" class="overflow-x-auto" data-testid="project-material-table">
+          <table class="min-w-full text-sm">
+            <thead class="bg-gray-50"><tr>
+              <th class="px-3 py-2 text-left">{{ t('projectWorkspace.item') }}</th>
+              <th class="px-3 py-2 text-center">{{ t('projectInvestment.materials.planned') }}</th>
+              <th class="px-3 py-2 text-right">{{ t('projectWorkspace.materialUnitPrice') }}</th>
+              <th class="px-3 py-2 text-right">{{ t('projectWorkspace.serviceUnitPrice') }}</th>
+              <th class="px-3 py-2 text-right">{{ t('projectWorkspace.serviceValue') }}</th>
+              <th class="px-3 py-2 text-right">{{ t('projectShipping.total') }}</th>
+              <th class="px-3 py-2 text-center">{{ t('labels.received') }}</th>
+              <th class="px-3 py-2 text-center">{{ t('projectInvestment.materials.statusInstalled') }}</th>
+              <th class="px-3 py-2 text-center">{{ t('projectInvestment.materials.status') }}</th>
+              <th class="px-3 py-2 text-right">{{ t('sales.actions') }}</th>
+            </tr></thead>
+            <tbody class="divide-y"><tr v-for="row in materialRows" :key="row.id">
+              <td class="px-3 py-2 min-w-48"><div class="font-medium">{{ row.primary.name }} <span v-if="!row.material" class="rounded-full bg-indigo-100 px-2 py-0.5 text-xs text-indigo-700">{{ t('projectService.badge') }}</span></div><div class="text-xs text-gray-500">{{ row.primary.specification || row.primary.unit }}</div></td>
+              <td class="px-3 py-2 text-center">{{ row.primary.quantity_planned }}</td>
+              <td class="px-3 py-2 text-right"><input v-if="row.material" v-model.number="row.material.unit_price" @change="updateMaterialPrice(row.material)" type="number" min="0" step="0.01" :aria-label="t('projectWorkspace.materialUnitPrice')" class="input w-32 text-right" /><span v-else>-</span></td>
+              <td class="px-3 py-2 text-right"><input v-if="row.service" v-model.number="row.service.unit_price" @change="updateMaterialPrice(row.service)" type="number" min="0" step="0.01" :aria-label="t('projectWorkspace.serviceUnitPrice')" class="input w-32 text-right" /><span v-else>-</span></td>
+              <td class="px-3 py-2 text-right whitespace-nowrap">{{ formatCurrency(row.service?.total_price || 0) }}</td>
+              <td class="px-3 py-2 text-right whitespace-nowrap">{{ formatCurrency(Number(row.material?.total_price || 0) + Number(row.service?.total_price || 0)) }}</td>
+              <td class="px-3 py-2 text-center">{{ row.material ? row.material.quantity_received : '-' }}</td>
+              <td class="px-3 py-2 text-center"><input v-model.number="row.primary.quantity_installed" @change="updateMaterialQty(row.primary)" type="number" min="0" :max="row.material ? row.material.quantity_received : row.primary.quantity_planned" :aria-label="t('projectInvestment.materials.statusInstalled')" class="w-16 text-center input py-1 text-sm" /></td>
+              <td class="px-3 py-2 text-center"><span :class="getMaterialStatusBadge(row.primary.status)" class="px-2 py-0.5 text-xs rounded">{{ $label(row.primary.status) }}</span></td>
+              <td class="px-3 py-2 text-right"><div class="flex justify-end gap-2"><button v-if="row.material" @click="deleteMaterial(row.material)" class="text-xs text-red-600 hover:text-red-800">{{ t('projectWorkspace.deleteMaterial') }}</button><button v-if="row.service" @click="deleteMaterial(row.service)" class="text-xs text-red-600 hover:text-red-800">{{ t('projectWorkspace.deleteService') }}</button></div></td>
+            </tr></tbody>
           </table>
+          </div>
           <p v-else class="text-center py-8 text-gray-500">{{ $t('projectInvestment.materials.noMaterials') }}</p>
         </div>
 
@@ -202,7 +191,8 @@
         </div>
 
         <!-- Tasks Tab -->
-        <div v-show="activeTab === 'tasks'" class="space-y-4">
+        <div v-show="activeTab === 'materials'" class="mt-8 space-y-4 border-t border-gray-200 pt-6" data-testid="project-tasks">
+          <h3 class="font-semibold">{{ t('projectInvestment.tabs.tasks') }} ({{ taskStats.total || 0 }})</h3>
           <!-- Task Stats -->
           <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center text-sm">
             <div class="p-2 bg-gray-50 rounded"><span class="font-bold text-gray-600">{{ taskStats.todo || 0 }}</span> {{ $t('labels.todo') }}</div>
@@ -300,6 +290,7 @@ import { uiText, uiLocale } from '../utils/uiText';
 import { computed, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import api from '../services/api';
+import { groupProjectMaterials } from '../utils/projectMaterialRows';
 const props = defineProps({ project: { type: Object, required: true } });
 const emit = defineEmits(['refresh']);
 const { t } = useI18n();
@@ -310,7 +301,8 @@ const formatCurrency = value => new Intl.NumberFormat(uiLocale(), { style: 'curr
 const formatDate = value => value ? new Date(value).toLocaleDateString(uiLocale()) : '-';
 // Task Management
 const activeTab = ref('overview');
-defineExpose({ openMaterials: () => { activeTab.value = 'materials'; loadMaterials(); } });
+const openMaterials = () => { activeTab.value = 'materials'; loadMaterials(); loadTasks(); };
+defineExpose({ openMaterials });
 const tasks = ref([]);
 const taskStats = ref({});
 const loadingTasks = ref(false);
@@ -431,7 +423,8 @@ const isOverdue = (task) => {
 
 // Materials Management
 const materials = ref([]);
-const materialStats = ref({});
+const materialRows = computed(() => groupProjectMaterials(materials.value));
+const materialRowStats = computed(() => materialRows.value.reduce((stats, row) => { const status = row.primary.status; stats[status] = (stats[status] || 0) + 1; return stats; }, {}));
 const loadingMaterials = ref(false);
 const newMaterialName = ref('');
 const newMaterialQty = ref(1);
@@ -448,7 +441,6 @@ const loadMaterials = async () => {
   try {
     const response = await api.get(`/project-investments/${selectedProject.value.id}/materials`);
     materials.value = response.data.materials || [];
-    materialStats.value = response.data.stats || {};
   } catch (err) {
     operationError.value = err.response?.data?.message || uiText("Gagal memuat material.");
   } finally {
