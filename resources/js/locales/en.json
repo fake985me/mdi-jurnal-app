@@ -393,7 +393,8 @@
         "noStockHint": "This invoice does not use products, deduct stock, or create a shipment. Its initial payment status is Unpaid / Open.",
         "noGoods": "No goods shipment", "balance": "Balance due", "invoicePdf": "Invoice PDF", "save": "Save Invoice", "saving": "Saving invoice…",
         "saveError": "Could not save the invoice. Check the form and try again.",
-        "status": {"all": "All payments", "open": "Open", "overdue": "Overdue", "paid": "Paid", "cancelled": "Cancelled"}
+        "status": {"all": "All payments", "open": "Open", "overdue": "Overdue", "paid": "Paid", "cancelled": "Cancelled"},
+        "paymentStage": {"open": "Unpaid", "dp": "DP", "termin": "Installment", "partial": "Partially paid", "overdue": "Overdue", "paid": "Paid", "cancelled": "Cancelled"}
     },
     "projectCreate": {
         "title": "New Project", "subtitle": "Create a project with its customer, salesperson, products, and prices.",
@@ -1601,6 +1602,7 @@
         "fromThisSaleSelectProductsToRegisterWarranty": "from this sale — select products to register warranty)",
         "pilihMinimal1ProdukUntukMembuatWarranty": "⚠ Select at least one product to create a warranty",
         "warrantyCode": "Warranty Code *",
+        "deliveryShipmentNumber": "DN / Shipment Number",
         "enterSerialNumber": "Enter serial number",
         "warrantyPeriod": "Warranty Period",
         "endDate2": "End Date *",
@@ -2015,6 +2017,7 @@
         "specifications120": "Specifications (1–20)",
         "status": "Status *",
         "paymentStatus": "Payment Status",
+        "invoiceTotal": "Invoice Total",
         "status2": "Status:",
         "rmaStockHasABookValueOfRp0AndIsKeptSeparateFrom": "RMA stock has a book value of Rp 0 and is kept separate from regular stock.",
         "usableRmaStockRp0": "Usable RMA Stock (Rp 0)",
@@ -2419,6 +2422,7 @@
         "placeholder": "e.g. Installation & configuration service",
         "source": "Service / labor (non-goods)",
         "badge": "Service",
+        "price": "Service price (Rp)",
         "help": "Enter the service name, unit (e.g. Service, Lot, Package), quantity and price. Recorded on the project invoice/sale without creating a product, changing stock, or entering the shipping queue.",
         "totalItemsAndServices": "Total items & services value",
         "manage": "Manage service"

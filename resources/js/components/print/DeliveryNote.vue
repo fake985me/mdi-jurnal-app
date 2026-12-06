@@ -40,7 +40,15 @@
       <strong>{{ t('rmaShipping.damagedSerials') }}</strong><br />{{ note.damagedSerials?.join(', ') || '—' }}
       <br /><strong>{{ t('rmaShipping.damageNotes') }}</strong><br />{{ note.damageNotes || '—' }}
     </div>
-    <section v-if="layout.serialBoxes.length" class="serial-appendix">
+    <div v-if="serialOverflowsFirstPage" class="document-footer">
+    <p class="receipt">{{ t('deliveryNote.receipt') }}</p>
+    <table class="signatures"><tbody>
+      <tr><td>{{ t('deliveryNote.preparedBy') }}</td><td>{{ t('deliveryNote.sender') }}</td><td>{{ t('deliveryNote.recipient') }}</td></tr>
+      <tr><td class="signature-space"></td><td></td><td></td></tr>
+      <tr><td><div class="signature-name">{{ t('deliveryNote.signature') }}</div></td><td><div class="signature-name">{{ t('deliveryNote.signature') }}</div></td><td><div class="signature-name">{{ t('deliveryNote.recipientSignature') }}</div></td></tr>
+    </tbody></table>
+    </div>
+    <section v-if="layout.serialBoxes.length" class="serial-appendix" :class="{ 'serial-appendix--next-page': serialOverflowsFirstPage }">
       <h2>{{ t('deliveryNote.serialList') }}</h2>
       <p class="appendix-reference">{{ note.number }}</p>
       <table v-for="(box, index) in layout.serialBoxes" :key="index" class="serial-table">
@@ -54,16 +62,16 @@
         </tr></tbody>
       </table>
     </section>
+    <div v-if="!serialOverflowsFirstPage" class="document-footer">
     <p class="receipt">{{ t('deliveryNote.receipt') }}</p>
-    <div class="document-footer">
     <table class="signatures"><tbody>
       <tr><td>{{ t('deliveryNote.preparedBy') }}</td><td>{{ t('deliveryNote.sender') }}</td><td>{{ t('deliveryNote.recipient') }}</td></tr>
       <tr><td class="signature-space"></td><td></td><td></td></tr>
       <tr><td><div class="signature-name">{{ t('deliveryNote.signature') }}</div></td><td><div class="signature-name">{{ t('deliveryNote.signature') }}</div></td><td><div class="signature-name">{{ t('deliveryNote.recipientSignature') }}</div></td></tr>
     </tbody></table>
-    <footer class="company-footer"><img :src="'/assets/static/kop/delivery-footer.svg'" alt="Gedung TIFA Lantai 3 suite 301, JL. Kuningan Barat No. 26 Jakarta Selatan 12710. Indonesia. Tel. +6221-293-06714 www.mdi-solutions.com" /></footer>
     </div>
     </section>
+    <footer class="company-footer"><img :src="'/assets/static/kop/delivery-footer.svg'" alt="Gedung TIFA Lantai 3 suite 301, JL. Kuningan Barat No. 26 Jakarta Selatan 12710. Indonesia. Tel. +6221-293-06714 www.mdi-solutions.com" /></footer>
   </main>
 </template>
 
@@ -76,6 +84,9 @@ import { deliveryNoteLayout } from '../../utils/deliveryNoteLayout';
 const props = defineProps({ note: { type: Object, required: true } });
 const { t } = useI18n();
 const layout = computed(() => deliveryNoteLayout(props.note.items));
+// Keep a long serial appendix off the signature page. One box of up to 20 rows
+// fits the remaining page area in the standard delivery note layout.
+const serialOverflowsFirstPage = computed(() => layout.value.serialBoxes.reduce((total, box) => total + box.units.length, 0) > 20);
 const hasSerial = item => item.serial !== null && item.serial !== undefined && String(item.serial).trim() !== '';
 </script>
 
@@ -83,11 +94,11 @@ const hasSerial = item => item.serial !== null && item.serial !== undefined && S
 .delivery-note { box-sizing: border-box; width: 182mm; margin: 0; background: white; color: #172033; font: 12px/1.5 Arial, sans-serif; }
 .delivery-note * { box-sizing: border-box; }
 table { border-spacing: 0; }
-.note-page { display: flex; flex-direction: column; min-height: 269mm; }
+.note-page { display: flex; flex-direction: column; min-height: 100vh; }
 .letterhead { width: 100%; margin-bottom: 16px; }
 .letterhead img, .company-footer img { display: block; width: 100%; height: auto; }
 .document-footer { width: 100%; margin-top: auto; break-inside: avoid; page-break-inside: avoid; }
-.company-footer { width: 100%; padding-top: 16px; }
+.company-footer { width: 100%; }
 h1 { margin: 0; font-size: 22px; font-weight: bold; letter-spacing: 2px; }
 .subtitle { color: #64748b; margin: 2px 0 18px; }
 .details { width: 100%; margin-bottom: 22px; table-layout: fixed; }
@@ -104,7 +115,8 @@ h1 { margin: 0; font-size: 22px; font-weight: bold; letter-spacing: 2px; }
 .items td strong { font-size: 14px; }
 .specification { white-space: pre-line; }
 .items .quantity { text-align: center; }
-.serial-appendix { margin-top: 20px; }
+.serial-appendix { margin-top: 20px; break-inside: avoid; page-break-inside: avoid; }
+.serial-appendix--next-page { break-before: page; page-break-before: always; }
 .serial-appendix h2 { margin: 0; font-size: 16px; break-after: avoid; page-break-after: avoid; }
 .appendix-reference { margin: 0 0 12px; font-size: 11px; break-after: avoid; page-break-after: avoid; }
 .serial-table { width: 112mm; max-width: 100%; border-collapse: collapse; table-layout: fixed; margin: 0 0 24px; color: #111; font: 12px/1.3 Arial, sans-serif; break-inside: avoid; page-break-inside: avoid; }

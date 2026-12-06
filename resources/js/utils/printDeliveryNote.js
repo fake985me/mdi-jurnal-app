@@ -35,9 +35,10 @@ export async function printDeliveryNote(key) {
       printWindow,
       title: `${uiText('deliveryNote.title')} ${response.data.number}`,
       buttonLabel: uiText('deliveryNote.print'),
+      margin: null,
       printStyles: deliveryNotePrintStyles,
       repeatingHeader: '.letterhead',
-      fixedFooter: '.document-footer',
+      fixedFooter: '.company-footer',
     });
   } catch (error) {
     if (!printWindow.closed) printWindow.close();

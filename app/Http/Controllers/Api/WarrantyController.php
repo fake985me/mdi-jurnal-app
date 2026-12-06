@@ -111,7 +111,7 @@ class WarrantyController extends Controller
 
     public function show($id)
     {
-        $warranty = Warranty::with(['sale.invoice', 'sale.delivery', 'product'])->findOrFail($id);
+        $warranty = Warranty::with(['sale.invoice', 'sale.delivery', 'sale.customer', 'product'])->findOrFail($id);
         $warranty->setAttribute('coverage_end_date', $warranty->coverageEndDate(
             $warranty->sale?->invoice?->invoice_date ?? $warranty->sale?->sale_date
         )?->toDateString());

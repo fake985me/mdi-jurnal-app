@@ -78,6 +78,18 @@
               <label class="block text-sm font-medium text-gray-700 mb-1">{{ $t('ui.serialNumber') }}</label>
               <input v-model="form.serial_number" type="text" :placeholder="$t('ui.enterSerialNumber')" class="input" />
             </div>
+            <div>
+              <label class="block text-sm font-medium text-gray-700 mb-1">{{ $t('ui.customer') }}</label>
+              <input :value="warrantyDetails?.sale?.customer_name || warrantyDetails?.sale?.customer?.name || '—'" readonly class="input bg-gray-50" />
+            </div>
+            <div>
+              <label class="block text-sm font-medium text-gray-700 mb-1">{{ $t('sales.invoice') }}</label>
+              <input :value="warrantyDetails?.sale?.invoice_number || warrantyDetails?.sale?.invoice?.invoice_number || '—'" readonly class="input bg-gray-50" />
+            </div>
+            <div>
+              <label class="block text-sm font-medium text-gray-700 mb-1">{{ $t('ui.deliveryShipmentNumber') }}</label>
+              <input :value="warrantyDetails?.tracking_number || warrantyDetails?.sale?.delivery?.tracking_number || '—'" readonly class="input bg-gray-50" />
+            </div>
           </div>
         </div>
 
@@ -150,6 +162,7 @@ const sales = ref([]);
 const saleProducts = ref([]);
 const saving = ref(false);
 const error = ref('');
+const warrantyDetails = ref(null);
 
 // Multi-product selection for create mode
 const selectedProductIds = ref([]);
@@ -210,6 +223,7 @@ const loadWarranty = async () => {
   try {
     const response = await api.get(`/warranties/${route.params.id}`);
     const warranty = response.data;
+    warrantyDetails.value = warranty;
     form.value = {
       warranty_code: warranty.warranty_code,
       serial_number: warranty.serial_number || '',

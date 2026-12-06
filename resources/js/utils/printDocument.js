@@ -70,7 +70,8 @@ export async function printVueDocument(source, { printWindow, title, pageSize = 
   doc.documentElement.lang = source.ownerDocument.documentElement.lang;
   doc.title = title;
   const style = doc.createElement('style');
-  style.textContent = '@page { size: ' + pageSize + '; margin: ' + margin + '; } body { margin: 0; background: white; } @media print { .document-print-toolbar { display: none !important; } }';
+  const pageMargins = margin ? '; margin: ' + margin : '';
+  style.textContent = '@page { size: ' + pageSize + pageMargins + '; } body { margin: 0; background: white; } @media print { .document-print-toolbar { display: none !important; } }';
   style.textContent += printStyles;
   doc.head.append(style);
   const snapshot = createPrintSnapshot(source, doc);

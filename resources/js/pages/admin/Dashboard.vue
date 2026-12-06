@@ -267,18 +267,26 @@
                 <p class="text-xs font-semibold text-foreground">
                   Rp {{ formatRp(sale.grand_total || sale.total_amount) }}
                 </p>
-                <span
-                  :class="[
-                    'inline-block rounded-md px-1.5 py-0.5 text-[10px] font-semibold capitalize',
-                    sale.status === 'completed'
-                      ? 'bg-emerald-500/12 text-emerald-600 dark:text-emerald-300'
-                      : sale.status === 'cancelled'
-                        ? 'bg-red-500/12 text-red-600 dark:text-red-300'
-                        : 'bg-amber-500/12 text-amber-600 dark:text-amber-300'
-                  ]"
-                >
-                  {{ sale.status }}
-                </span>
+                <div class="mt-1 flex justify-end gap-1">
+                  <span
+                    :class="[
+                      'inline-block rounded-md px-1.5 py-0.5 text-[10px] font-semibold capitalize',
+                      sale.status === 'completed'
+                        ? 'bg-emerald-500/12 text-emerald-600 dark:text-emerald-300'
+                        : sale.status === 'cancelled'
+                          ? 'bg-red-500/12 text-red-600 dark:text-red-300'
+                          : 'bg-amber-500/12 text-amber-600 dark:text-amber-300'
+                    ]"
+                  >
+                    {{ sale.status }}
+                  </span>
+                  <span
+                    :class="paymentStageClass(sale)"
+                    class="inline-block rounded-md px-1.5 py-0.5 text-[10px] font-semibold"
+                  >
+                    {{ $t(`salesBilling.paymentStage.${paymentStage(sale)}`) }}
+                  </span>
+                </div>
               </div>
             </router-link>
           </div>
@@ -725,6 +733,28 @@ const themedStockChartOptions = computed(() => {
 })
 
 const formatRp = (n) => Number(n || 0).toLocaleString(uiLocale())
+
+const paymentStage = (sale) => {
+  const status = sale.payment_status || 'open'
+  if (status === 'cancelled' || status === 'overdue' || status === 'paid') return status
+
+  const paidPayments = (sale.payments || []).filter((payment) => payment.status === 'paid')
+  if (!paidPayments.length) return 'open'
+  if (Number(sale.balance_due || 0) <= 0) return 'paid'
+
+  const lastPaymentType = paidPayments[paidPayments.length - 1]?.payment_type
+  if (lastPaymentType === 'dp') return 'dp'
+  if (lastPaymentType === 'termin') return 'termin'
+  return Number(sale.amount_paid || 0) > 0 ? 'partial' : 'open'
+}
+
+const paymentStageClass = (sale) => {
+  const stage = paymentStage(sale)
+  if (stage === 'paid') return 'bg-emerald-500/12 text-emerald-600 dark:text-emerald-300'
+  if (stage === 'overdue' || stage === 'cancelled') return 'bg-red-500/12 text-red-600 dark:text-red-300'
+  if (stage === 'dp' || stage === 'termin' || stage === 'partial') return 'bg-amber-500/12 text-amber-600 dark:text-amber-300'
+  return 'bg-slate-500/12 text-slate-600 dark:text-slate-300'
+}
 
 const loadSalesAndProjects = async () => {
   salesLoading.value = true

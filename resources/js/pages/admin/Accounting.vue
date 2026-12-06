@@ -84,8 +84,9 @@
             <th class="px-3 py-3 text-left text-xs font-medium text-gray-500 uppercase">{{ $t('ui.type') }}</th>
             <th class="px-3 py-3 text-left text-xs font-medium text-gray-500 uppercase">{{ $t('ui.reference') }}</th>
             <th class="px-3 py-3 text-left text-xs font-medium text-gray-500 uppercase">{{ $t('ui.party') }}</th>
-            <th class="px-2 py-3 text-left text-xs font-medium text-gray-500 uppercase">{{ $t('ui.payType') }}</th>
+            <th class="px-2 py-3 text-left text-xs font-medium text-gray-500 uppercase">{{ $t('ui.paymentStatus') }}</th>
             <th class="px-3 py-3 text-right text-xs font-medium text-gray-500 uppercase">{{ $t('ui.amount') }}</th>
+            <th class="px-3 py-3 text-right text-xs font-medium text-gray-500 uppercase">{{ $t('ui.invoiceTotal') }}</th>
             <th class="px-2 py-3 text-left text-xs font-medium text-gray-500 uppercase">{{ $t('sales.tax') }}</th>
             <th class="px-2 py-3 text-left text-xs font-medium text-gray-500 uppercase">{{ $t('ui.method') }}</th>
             <th class="px-2 py-3 text-left text-xs font-medium text-gray-500 uppercase">Bank</th>
@@ -94,7 +95,7 @@
           </tr>
         </thead>
         <tbody class="bg-white divide-y divide-gray-200">
-          <tr v-for="payment in payments.data" :key="payment.id" class="hover:bg-gray-50 transition-colors">
+          <tr v-for="payment in accountingRows" :key="payment.row_key || payment.id" class="hover:bg-gray-50 transition-colors">
             <td class="px-3 py-3 text-sm text-gray-700 whitespace-nowrap">{{ formatDate(payment.payment_date) }}</td>
             <td class="px-3 py-3">
               <span :class="getTypeBadge(payment.payable_type_label)" class="text-xs font-medium px-2 py-1 rounded-full whitespace-nowrap">
@@ -103,8 +104,9 @@
             </td>
             <td class="px-3 py-3 text-sm font-medium text-gray-900 whitespace-nowrap">{{ payment.payable_reference || payment.reference_number || '—' }}</td>
             <td class="px-3 py-3 text-sm text-gray-700 max-w-30 truncate">{{ payment.payable_party || '—' }}</td>
-            <td class="px-2 py-3 text-sm text-gray-700 capitalize whitespace-nowrap">{{ $label(payment.payment_type) }}</td>
+            <td class="px-2 py-3 text-sm text-gray-700 whitespace-nowrap">{{ payment.display_payment_status || $label(payment.payment_type) }}</td>
             <td class="px-3 py-3 text-sm font-bold text-gray-900 text-right whitespace-nowrap">{{ formatCurrency(payment.amount) }}</td>
+            <td class="px-3 py-3 text-sm font-semibold text-gray-900 text-right whitespace-nowrap">{{ payment.invoice_total != null ? formatCurrency(payment.invoice_total) : '—' }}</td>
             <td class="px-2 py-3">
               <div v-if="payment.tax_type" class="text-xs">
                 <span class="bg-amber-100 text-amber-700 px-1.5 py-0.5 rounded font-medium uppercase">{{ payment.tax_type }}</span>
@@ -121,8 +123,8 @@
               <span v-else class="text-gray-400">—</span>
             </td>
             <td class="px-2 py-3">
-              <span :class="getStatusBadge(payment.status)" class="text-xs font-medium px-2 py-1 rounded-full">
-                {{ $label(payment.status) }}
+              <span :class="getStatusBadge(payment.display_status || payment.status)" class="text-xs font-medium px-2 py-1 rounded-full">
+                {{ $label(payment.display_status || payment.status) }}
               </span>
             </td>
             <td class="px-3 py-3 text-right text-sm whitespace-nowrap sticky right-0 bg-white space-x-1">
@@ -136,7 +138,7 @@
             </td>
           </tr>
           <tr v-if="!payments.data?.length && !loading">
-            <td colspan="11" class="px-4 py-8 text-center text-gray-500">{{ $t('ui.noPaymentsFound') }}</td>
+              <td colspan="12" class="px-4 py-8 text-center text-gray-500">{{ $t('ui.noPaymentsFound') }}</td>
           </tr>
         </tbody>
       </table>
@@ -278,6 +280,31 @@ import api from '../../services/api';
 import { Dialog, DialogPanel, DialogTitle, Menu, MenuButton, MenuItem, MenuItems } from '@headlessui/vue';
 
 const payments = ref({ data: [] });
+const accountingRows = computed(() => {
+  const rows = payments.value.data || [];
+  const sales = new Map();
+  for (const row of rows) {
+    if (row.payable_type_label === 'sale' && row.payable_id) {
+      const key = `sale:${row.payable_id}`;
+      if (!sales.has(key)) sales.set(key, []);
+      sales.get(key).push(row);
+    }
+  }
+  const hidden = new Set();
+  const replacements = new Map();
+  for (const [key, group] of sales) {
+    const dp = group.filter(row => row.payment_type === 'dp' && row.status === 'paid').sort((a, b) => a.id - b.id).at(-1);
+    if (!dp) continue;
+    const invoiceBalance = group.find(row => row.payment_type === 'full' && row.status === 'unpaid');
+    if (invoiceBalance) hidden.add(invoiceBalance.id);
+    const total = Number(dp.payable?.grand_total || dp.payable?.total_amount || dp.payment_balance?.total
+      || (Number(invoiceBalance?.amount || 0) + Number(invoiceBalance?.tax_amount || 0)));
+    const paid = group.filter(row => row.status === 'paid').reduce((sum, row) => sum + Number(row.amount || 0) + Number(row.tax_amount || 0), 0);
+    const percent = total > 0 ? Math.round(paid / total * 100) : 0;
+    replacements.set(dp.id, { ...dp, row_key: key, invoice_total: total || null, display_payment_status: `DP ${percent}%`, display_status: invoiceBalance ? 'unpaid' : 'paid' });
+  }
+  return rows.filter(row => !hidden.has(row.id)).map(row => replacements.get(row.id) || row);
+});
 const summary = ref({
   total_unpaid: 0, total_paid: 0, total_cancelled: 0,
   count_unpaid: 0, count_paid: 0, count_all: 0, this_month_paid: 0,

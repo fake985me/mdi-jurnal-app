@@ -393,7 +393,8 @@
         "noStockHint": "Invoice ini tidak menggunakan produk, tidak mengurangi stok, dan tidak membuat pengiriman. Pembayaran awal berstatus Unpaid / Open.",
         "noGoods": "Tanpa pengiriman barang", "balance": "Sisa tagihan", "invoicePdf": "Invoice PDF", "save": "Simpan Invoice", "saving": "Menyimpan invoice…",
         "saveError": "Invoice gagal disimpan. Periksa isian dan coba lagi.",
-        "status": {"all": "Semua pembayaran", "open": "Open", "overdue": "Overdue / Jatuh Tempo", "paid": "Paid / Lunas", "cancelled": "Dibatalkan"}
+        "status": {"all": "Semua pembayaran", "open": "Open", "overdue": "Overdue / Jatuh Tempo", "paid": "Paid / Lunas", "cancelled": "Dibatalkan"},
+        "paymentStage": {"open": "Belum dibayar", "dp": "DP", "termin": "Termin", "partial": "Dibayar sebagian", "overdue": "Jatuh tempo", "paid": "Lunas", "cancelled": "Dibatalkan"}
     },
     "projectCreate": {
         "title": "New Project", "subtitle": "Buat project beserta customer, sales, barang, dan harga dalam satu halaman.",
@@ -1601,6 +1602,7 @@
         "fromThisSaleSelectProductsToRegisterWarranty": "dari penjualan ini — pilih produk untuk mendaftarkan garansi)",
         "pilihMinimal1ProdukUntukMembuatWarranty": "⚠ Pilih minimal 1 produk untuk membuat garansi",
         "warrantyCode": "Kode Garansi *",
+        "deliveryShipmentNumber": "Nomor DN / Pengiriman",
         "enterSerialNumber": "Masukkan nomor seri",
         "warrantyPeriod": "Masa Garansi",
         "endDate2": "Tanggal Selesai *",
@@ -2015,6 +2017,7 @@
         "specifications120": "Spesifikasi (1-20)",
         "status": "Status *",
         "paymentStatus": "Status Pembayaran",
+        "invoiceTotal": "Total Nilai Invoice",
         "status2": "Status:",
         "rmaStockHasABookValueOfRp0AndIsKeptSeparateFrom": "Stok RMA bernilai buku Rp 0 dan terpisah dari stok reguler.",
         "usableRmaStockRp0": "Stok RMA layak pakai (Rp 0)",
@@ -2419,6 +2422,7 @@
         "placeholder": "Contoh: Jasa Instalasi & Konfigurasi",
         "source": "Jasa / layanan (non-barang)",
         "badge": "Jasa",
+        "price": "Harga jasa (Rp)",
         "help": "Isi nama jasa, satuan (mis. Jasa, Lot, Paket), jumlah, dan harga. Dicatat pada rincian tagihan/penjualan proyek tanpa membuat produk, tanpa mengubah stok, dan tanpa masuk antrean pengiriman barang.",
         "totalItemsAndServices": "Total nilai barang & jasa",
         "manage": "Kelola jasa"

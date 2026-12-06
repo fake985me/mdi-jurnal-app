@@ -101,28 +101,29 @@
               <label class="flex gap-2 items-center text-sm"><input v-model="item.manual" type="checkbox" @change="toggleItemMode(item, 'manual')" /> {{ t('projectManual.choose') }}</label>
               <label v-if="!item.manual && !item.isService" class="flex gap-2 items-center text-sm"><input v-model="item.isNew" type="checkbox" @change="toggleItemMode(item, 'new')" /> {{ t('projectCreate.addNewProduct') }}</label>
             </div>
-            <div v-if="item.isService" class="grid sm:grid-cols-2 gap-3 rounded-lg bg-indigo-50 p-3 border border-indigo-100">
+            <div v-if="item.isService" class="grid sm:grid-cols-3 gap-3 rounded-lg bg-indigo-50 p-3 border border-indigo-100">
               <label class="text-sm">{{ t('projectService.name') }}<input v-model="item.service_item.name" :name="`service_name_${index}`" :placeholder="t('projectService.placeholder')" required maxlength="255" class="input mt-1 bg-white" /></label>
               <label class="text-sm">{{ t('projectShipping.unit') }}<input v-model="item.service_item.unit" :name="`service_unit_${index}`" list="project-service-units" required maxlength="50" class="input mt-1 bg-white" /></label>
-              <p class="sm:col-span-2 text-xs text-indigo-900">{{ t('projectService.help') }}</p>
+              <label class="text-sm">{{ t('projectService.price') }}<input v-model.number="item.service_unit_price" type="number" min="0" step="0.01" max="9999999999.99" required class="input mt-1 bg-white" /></label>
+              <p class="sm:col-span-3 text-xs text-indigo-900">{{ t('projectService.help') }}</p>
             </div>
             <div v-else-if="item.manual" class="grid sm:grid-cols-2 gap-3 rounded-lg bg-blue-50 p-3">
               <label class="text-sm">{{ t('projectManual.itemName') }}<input v-model="item.manual_item.name" :name="`manual_name_${index}`" required maxlength="255" class="input mt-1 bg-white" /></label>
               <label class="text-sm">{{ t('projectShipping.unit') }}<input v-model="item.manual_item.unit" :name="`manual_unit_${index}`" required maxlength="50" class="input mt-1 bg-white" /></label>
               <p class="sm:col-span-2 text-xs text-blue-900">{{ t('projectManual.help') }}</p>
             </div>
-            <div v-else-if="item.isNew" class="grid sm:grid-cols-2 gap-3 rounded-lg bg-cyan-50 p-3">
+            <div v-if="item.isNew" class="grid sm:grid-cols-2 gap-3 rounded-lg bg-cyan-50 p-3">
               <label class="block text-sm">{{ t('projectCreate.productName') }}<input v-model="item.new_product.title" required class="input mt-1" maxlength="255" /></label>
               <label class="block text-sm">SKU<input v-model="item.new_product.sku" class="input mt-1" maxlength="100" :placeholder="t('projectCreate.autoSku')" /></label>
               <label class="block text-sm">{{ t('projectCreate.category') }}<input v-model="item.new_product.category" class="input mt-1" maxlength="100" /></label>
               <label class="block text-sm">{{ t('projectCreate.brand') }}<input v-model="item.new_product.brand" class="input mt-1" maxlength="100" /></label>
               <p class="sm:col-span-2 text-xs text-cyan-900">{{ t('projectCreate.zeroStock') }}</p>
             </div>
-            <label v-else class="block text-sm">{{ t('projectCreate.product') }}<select v-model="item.product_id" @change="selectProduct(item)" required class="input mt-1"><option value="">{{ t('projectCreate.selectProduct') }}</option><option v-for="product in productOptions" :key="product.id" :value="product.id">{{ product.title }}{{ product.sku ? ` — ${product.sku}` : '' }} ({{ t('projectCreate.stock') }}: {{ product.stock || 0 }})</option></select></label>
-            <div class="grid sm:grid-cols-3 gap-3">
+            <label v-if="!item.manual && !item.isNew && (!item.isService || item.product_id)" class="block text-sm">{{ t('projectCreate.product') }}<select v-model="item.product_id" @change="selectProduct(item)" :required="!item.isService" class="input mt-1"><option value="">{{ t('projectCreate.selectProduct') }}</option><option v-for="product in productOptions" :key="product.id" :value="product.id">{{ product.title }}{{ product.sku ? ` — ${product.sku}` : '' }} ({{ t('projectCreate.stock') }}: {{ product.stock || 0 }})</option></select></label>
+            <div class="grid sm:grid-cols-4 gap-3">
               <label class="block text-sm">{{ t('projectCreate.quantity') }}<input v-model.number="item.quantity" type="number" required min="1" max="1000000" step="1" class="input mt-1" /></label>
-              <label class="block text-sm">{{ t('projectCreate.unitPrice') }}<input v-model.number="item.unit_price" type="number" required min="0" step="0.01" max="9999999999.99" class="input mt-1" /></label>
-              <div class="text-sm">{{ t('projectCreate.lineTotal') }}<p class="mt-3 font-semibold">{{ currency(item.quantity * item.unit_price) }}</p></div>
+              <label v-if="item.manual || item.product_id || item.isNew" class="block text-sm">{{ t('projectCreate.unitPrice') }}<input v-model.number="item.unit_price" type="number" required min="0" step="0.01" max="9999999999.99" class="input mt-1" /></label>
+              <div class="text-sm">{{ t('projectCreate.lineTotal') }}<p class="mt-3 font-semibold">{{ currency(item.quantity * (Number(item.unit_price || 0) + Number(item.isService ? item.service_unit_price || 0 : 0))) }}</p></div>
             </div>
           </div>
           <p v-if="!form.items.length" class="text-sm text-gray-500">{{ t(isMsa ? 'projectCreate.noPlannedItems' : 'projectCreate.requireItem') }}</p>
@@ -188,20 +189,26 @@ async function downloadBoqTemplate() {
 }
 function applyBoq() {
   if (!boqPreview.value || boqPreview.value.errors.length) return;
-  const existing = form.value.items.filter(item => item.isNew || item.manual || item.isService || item.product_id || Number(item.unit_price) !== 0 || Number(item.quantity) !== 1);
+  const existing = form.value.items.filter(item => item.isNew || item.manual || item.isService || item.product_id || Number(item.unit_price) !== 0 || Number(item.service_unit_price) !== 0 || Number(item.quantity) !== 1);
   if (existing.length + boqPreviewItems.value.length > 2000) { importError.value = t('projectBoq.tooManyItems'); return; }
-  const imported = boqPreviewItems.value.map(line => ({ ...makeItem(), manual: line.kind === 'material', isService: line.kind === 'service',
-    manual_item: {name: line.name, unit: line.unit}, service_item: {name: line.name, unit: line.unit}, quantity: line.quantity, unit_price: line.unit_price }));
+const grouped = new Map();
+  for (const line of boqPreviewItems.value) {
+    const key = `${line.name}::${line.unit}::${line.quantity}`;
+    const row = grouped.get(key) || {name: line.name, unit: line.unit, quantity: line.quantity, material: 0, service: 0};
+    row[line.kind] += Number(line.unit_price || 0);
+    grouped.set(key, row);
+  }
+  const imported = [...grouped.values()].map(line => ({ ...makeItem(), manual: line.material > 0, isService: line.service > 0,
+    manual_item: {name: line.name, unit: line.unit}, service_item: {name: line.name, unit: line.unit}, quantity: line.quantity, unit_price: line.material, service_unit_price: line.service }));
   form.value.items = [...existing, ...imported];
   importSuccess.value = t('projectBoq.success', { count: imported.length }); boqSheets.value = []; importError.value = '';
 }
 let itemKey = 0, productRequest = 0;
-const makeItem = () => ({key: ++itemKey, isNew: false, manual: false, isService: false, manual_item: {name: '', unit: 'pcs'}, service_item: {name: '', unit: 'Jasa'}, product_id: '', quantity: 1, unit_price: 0, new_product: {title: '', sku: '', category: '', brand: ''}});
+const makeItem = () => ({key: ++itemKey, isNew: false, manual: false, isService: false, manual_item: {name: '', unit: 'pcs'}, service_item: {name: '', unit: 'Jasa'}, product_id: '', quantity: 1, unit_price: 0, service_unit_price: 0, new_product: {title: '', sku: '', category: '', brand: ''}});
 const toggleItemMode = (item, mode) => {
-  item.product_id = '';
-  if (mode === 'service' && item.isService) { item.manual = false; item.isNew = false; }
-  if (mode === 'manual' && item.manual) { item.isService = false; item.isNew = false; }
-  if (mode === 'new' && item.isNew) { item.manual = false; item.isService = false; }
+  if (mode === 'service' && item.isService) item.isNew = false;
+  if (mode === 'manual' && item.manual) { item.isNew = false; item.product_id = ''; }
+  if (mode === 'new' && item.isNew) { item.manual = false; item.isService = false; item.product_id = ''; }
 };
 const form = ref({type: 'installation', customer_id: '', client_name: '', client_company: '', client_contact: '', client_email: '', client_address: '',
   sales_person_id: '', project_name: '', project_location: '', start_date: new Date().toLocaleDateString('en-CA'), expected_end_date: '', po_number: '', description: '',
@@ -211,7 +218,7 @@ const hasServiceItems = computed(() => form.value.items.some(item => item.isServ
 const matchingCustomers = computed(() => customers.value.filter(customer => customer.id === Number(form.value.customer_id) ||
   `${customer.name} ${customer.company || ''} ${customer.phone || ''} ${customer.email || ''}`.toLowerCase().includes(customerSearch.value.toLowerCase())));
 const productOptions = computed(() => [...new Map([...products.value, ...selectedProducts.value].map(product => [product.id, product])).values()]);
-const goodsTotal = computed(() => form.value.items.reduce((sum, item) => sum + Number(item.quantity || 0) * Number(item.unit_price || 0), 0));
+const goodsTotal = computed(() => form.value.items.reduce((sum, item) => sum + Number(item.quantity || 0) * (Number(item.unit_price || 0) + Number(item.isService ? item.service_unit_price || 0 : 0)), 0));
 const saleSubtotal = computed(() => isMsa.value ? Number(form.value.service_fee || 0) : goodsTotal.value);
 const selectedTax = computed(() => taxRates.value.find(tax => tax.code === form.value.tax_type) || null);
 const selectedTaxRate = computed(() => Number(selectedTax.value?.rate || 0));
@@ -255,8 +262,13 @@ const submit = async () => {
   try {
     const payload = {...form.value, customer_id: customerMode.value === 'existing' ? form.value.customer_id : null,
       tax_type: form.value.type !== 'invest' ? (form.value.tax_type || null) : null,
-      items: form.value.items.map(item => ({quantity: item.quantity, unit_price: item.unit_price,
-        ...(item.isService ? {service_item: {...item.service_item}} : item.manual ? {manual_item: {...item.manual_item}} : item.isNew ? {new_product: {...item.new_product, sku: item.new_product.sku.trim() || null}} : {product_id: item.product_id})}))};
+      items: form.value.items.flatMap(item => {
+        const rows = [];
+        if (item.manual || item.isNew || item.product_id) rows.push({quantity: item.quantity, unit_price: item.unit_price,
+          ...(item.manual ? {manual_item: {...item.manual_item}} : item.isNew ? {new_product: {...item.new_product, sku: item.new_product.sku.trim() || null}} : {product_id: item.product_id})});
+        if (item.isService) rows.push({quantity: item.quantity, unit_price: item.service_unit_price, service_item: {...item.service_item}});
+        return rows;
+      })};
     if (!isMsa.value) { delete payload.service_name; delete payload.service_fee; }
     const response = await api.post('/project-investments', payload);
     await router.push({name: 'ProjectInvestmentDetail', params: {id: response.data.id}});
