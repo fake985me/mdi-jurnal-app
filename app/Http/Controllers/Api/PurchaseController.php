@@ -230,9 +230,29 @@ class PurchaseController extends Controller
         return response()->json($purchase->load(['items.product', 'user']));
     }
 
+    public function convertRequest(Request $request, Purchase $purchase)
+    {
+        $data = $request->validate(['supplier_name' => 'required|string|max:255']);
+        return DB::transaction(function () use ($purchase, $data, $request) {
+            $purchase = Purchase::lockForUpdate()->findOrFail($purchase->id);
+            abort_unless($purchase->transaction_type === 'request' && $purchase->status !== 'cancelled', 422, 'Purchase request sudah diproses atau dibatalkan.');
+            if ($purchase->installation_entry_id) {
+                abort_if(\App\Models\InstallationEntry::whereKey($purchase->installation_entry_id)->whereNotNull('voided_at')->exists(), 422, 'Pengajuan proyek sudah dibatalkan.');
+            }
+            $purchase->update(['transaction_type' => 'order', 'supplier_name' => trim($data['supplier_name'])]);
+            $purchase->payments()->create([
+                'payment_type' => 'full', 'amount' => $purchase->total_amount, 'status' => 'unpaid',
+                'payment_date' => today(), 'reference_number' => $purchase->po_number, 'user_id' => $request->user()->id,
+            ]);
+            return response()->json($purchase->load(['items.product', 'payments']));
+        });
+    }
+
     public function destroy($id)
     {
         $purchase = Purchase::with('items')->findOrFail($id);
+
+        abort_if($purchase->installation_entry_id, 422, 'Pembelian terkait pengajuan proyek tidak dapat dihapus. Batalkan dari pengajuan proyek asal.');
 
         DB::beginTransaction();
         try {

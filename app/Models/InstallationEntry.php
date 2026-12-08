@@ -7,7 +7,7 @@ use Illuminate\Database\Eloquent\Model;
 class InstallationEntry extends Model
 {
     protected $fillable = [
-        'project_investment_id', 'installation_budget_line_id', 'kind', 'category',
+        'project_investment_id', 'installation_budget_line_id', 'kind', 'category', 'funding_route',
         'entry_date', 'quantity', 'amount', 'reference', 'attachments', 'notes',
         'user_id', 'voided_at', 'void_reason', 'voided_by',
     ];
@@ -28,6 +28,8 @@ class InstallationEntry extends Model
     public function voider() { return $this->belongsTo(User::class, 'voided_by'); }
     public function line() { return $this->belongsTo(InstallationBudgetLine::class, 'installation_budget_line_id'); }
     public function project() { return $this->belongsTo(ProjectInvestment::class, 'project_investment_id'); }
+    public function expense() { return $this->hasOne(Expense::class, 'installation_entry_id'); }
+    public function purchase() { return $this->hasOne(Purchase::class, 'installation_entry_id'); }
 
     public function getFilesAttribute(): array
     {

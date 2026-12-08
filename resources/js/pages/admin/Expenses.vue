@@ -8,11 +8,17 @@
       <button v-if="canWrite" @click="openForm()" :disabled="!optionsReady" class="btn-primary disabled:opacity-40">+ {{ t('expenses.create') }}</button>
     </header>
     <div v-if="optionsError" role="alert" class="rounded-lg bg-amber-50 p-4 text-sm text-amber-800">{{ optionsError }} <button @click="loadOptions" class="underline">{{ t('expenses.retry') }}</button></div>
+    <p v-if="paymentSuccess" role="status" class="rounded-lg bg-emerald-50 p-4 text-sm text-emerald-800">{{ paymentSuccess }}</p>
+    <router-link v-if="routedRequests" :to="{ name: 'Purchases', query: { type: 'request' } }" class="inline-block text-sm text-indigo-600 underline">{{ t('projectFinance.openRequests') }}</router-link>
     <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
       <div v-for="stat in ['total', 'paid', 'unpaid', 'overdue']" :key="stat" class="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
         <p class="text-sm text-slate-500">{{ t(`expenses.${stat}`) }}</p>
         <p class="mt-3 text-xl font-semibold" :class="stat === 'overdue' ? 'text-red-600' : 'text-slate-900'">{{ loading ? '…' : money(rows.summary?.[stat]) }}</p>
         <p class="mt-2 text-xs text-slate-400">{{ t('expenses.filtered') }}</p>
+      </div>
+      <div v-if="canWrite && selectedExpenses.length" class="col-span-full flex flex-wrap items-center justify-between gap-3 rounded-lg border border-blue-100 bg-blue-50 px-5 py-4 text-sm">
+        <div><p class="font-semibold">{{ t('expenses.selectedCount', { count: selectedExpenses.length }) }} · {{ money(selectedTotal) }}</p><p class="mt-1 text-xs text-slate-500">{{ t('expenses.selectionHelp') }}</p></div>
+        <div class="flex flex-wrap gap-3"><button type="button" @click="chosen = {}" :disabled="saving" class="btn-secondary">{{ t('expenses.clearSelection') }}</button><button type="button" @click="openPurchaseRequest" :disabled="!canRequestPurchase || loading || saving" class="btn-secondary disabled:opacity-40" :title="t('projectFinance.selectionHelp')">{{ t('projectFinance.requestSelected') }}</button><button type="button" @click="openBatchPayment" :disabled="!optionsReady || loading || saving" class="btn-primary disabled:opacity-40">{{ t('expenses.paySelected') }}</button></div>
       </div>
     </div>
     <section class="rounded-xl border border-slate-200 bg-white shadow-sm overflow-hidden">
@@ -53,9 +59,12 @@
         <table class="w-full text-sm whitespace-nowrap">
           <thead class="bg-slate-50 text-xs text-slate-500 border-y border-slate-200">
             <tr>
+              <th v-if="canWrite" class="cell"><input type="checkbox" :checked="allVisibleSelected" :indeterminate="someVisibleSelected && !allVisibleSelected" :disabled="!selectableExpenses.length || saving" @change="toggleVisibleSelection" :aria-label="t('expenses.selectPage')" /></th>
               <th class="cell text-left">{{ t('expenses.date') }}</th>
               <th class="cell text-left">{{ t('expenses.number') }}</th>
               <th class="cell text-left">{{ t('expenses.vendor') }}</th>
+              <th class="cell text-left">{{ t('expenses.item') }}</th>
+              <th class="cell text-right">{{ t('expenses.quantity') }}</th>
               <th class="cell text-left">{{ t('expenses.category') }}</th>
               <th class="cell text-left">{{ t('expenses.dueDate') }}</th>
               <th class="cell text-left">{{ t('expenses.status') }}</th>
@@ -64,14 +73,17 @@
             </tr>
           </thead>
           <tbody class="divide-y divide-slate-100"><tr v-for="expense in rows.data" :key="expense.id" class="hover:bg-blue-50/30">
+            <td v-if="canWrite" class="cell"><input v-if="expense.status === 'unpaid'" type="checkbox" :checked="!!chosen[expense.id]" :disabled="saving || (!chosen[expense.id] && selectedExpenses.length >= 100)" @change="toggleExpense(expense)" :aria-label="t('expenses.selectExpense', { number: expense.expense_number })" /></td>
             <td class="cell">{{ displayDate(expense.expense_date) }}</td>
             <td class="cell">
               <button @click="openDetail(expense.id)" class="text-blue-600 font-medium hover:underline">{{ expense.expense_number }}</button>
               <p class="mt-1 text-xs text-slate-400">{{ expense.reference }}</p>
             </td>
             <td class="cell">
-              {{ expense.vendor_name || '—' }}
+              {{ expense.vendor_name || (expense.installation_entry_id ? t('expenses.recipientUnset') : '—') }}
             </td>
+            <td class="cell"><p v-for="item in expense.items" :key="item.id">{{ item.description || expense.installation_entry?.line?.name || '—' }}</p></td>
+            <td class="cell text-right"><p v-for="item in expense.items" :key="item.id">{{ quantityLabel(expense, item) }}</p></td>
             <td class="cell">
               <p v-for="name in categoryNames(expense)" :key="name">{{ name }}</p>
             </td>
@@ -99,24 +111,41 @@
     <Dialog :open="!!mode" @close="closeModal" class="relative z-50">
       <div class="fixed inset-0 bg-slate-900/40" aria-hidden="true" />
       <div class="fixed inset-0 overflow-y-auto p-4 sm:p-8"><DialogPanel class="mx-auto max-w-4xl rounded-xl bg-white p-5 sm:p-7 shadow-xl">
-        <div class="flex justify-between items-start gap-4 mb-6"><div><DialogTitle class="text-xl font-semibold">{{ t(mode === 'create' ? 'expenses.create' : mode === 'edit' ? 'expenses.edit' : mode === 'pay' ? 'expenses.pay' : 'expenses.detail') }}</DialogTitle><p v-if="selected" class="mt-1 text-sm text-slate-500">{{ selected.expense_number }}</p></div><button @click="closeModal" :disabled="saving" :aria-label="t('expenses.close')" class="text-xl">×</button></div>
+        <div class="flex justify-between items-start gap-4 mb-6"><div><DialogTitle class="text-xl font-semibold">{{ t(mode === 'request' ? 'projectFinance.requestSelected' : mode === 'batch' ? 'expenses.paySelected' : mode === 'create' ? 'expenses.create' : mode === 'edit' ? 'expenses.edit' : isPaymentMode ? 'expenses.pay' : 'expenses.detail') }}</DialogTitle><p v-if="selected" class="mt-1 text-sm text-slate-500">{{ selected.expense_number }}</p></div><button @click="closeModal" :disabled="saving" :aria-label="t('expenses.close')" class="text-xl">×</button></div>
         <p v-if="formError" role="alert" class="mb-5 rounded-lg bg-red-50 p-3 text-sm text-red-700 whitespace-pre-line">{{ formError }}</p>
+        <div v-if="['batch','request'].includes(mode)" class="mb-5 space-y-3">
+          <p class="text-sm text-slate-600">{{ t(mode === 'request' ? 'projectFinance.requestReview' : 'expenses.batchHelp') }}</p>
+          <div class="max-h-60 overflow-auto rounded-lg border"><table class="w-full text-sm"><tbody><tr v-for="expense in selectedExpenses" :key="expense.id" class="border-b last:border-0"><td class="cell"><p>{{ expense.expense_number }}</p><p class="text-xs text-slate-500">{{ expense.vendor_name }} · {{ expense.reference }}</p></td><td class="cell text-right whitespace-nowrap">{{ money(expense.total_amount) }}</td></tr></tbody></table></div>
+        </div>
         <div v-if="mode === 'detail' && selected" class="space-y-5">
           <div class="flex flex-wrap gap-3 items-center"><span :class="badge(selected.status)" class="rounded-full px-3 py-1 text-sm">{{ t(`expenses.${selected.status}`) }}</span><span class="text-sm text-slate-500">{{ t('expenses.recordedBy') }}: {{ selected.user?.name || '—' }}</span></div>
+          <div v-if="selected.installation_entry_id" class="rounded-lg bg-indigo-50 p-4 text-sm text-indigo-800">
+            <p>{{ t('expenses.projectFundingHint') }}</p>
+            <router-link v-if="selected.installation_entry" :to="{ name: 'ProjectInstallation', params: { id: selected.installation_entry.project_investment_id }, query: { tab: 'requests' } }" class="mt-1 inline-block font-semibold underline">{{ t('expenses.sourceProject') }}</router-link>
+          </div>
           <dl class="grid sm:grid-cols-2 gap-4 text-sm"><div v-for="field in ['vendor_name','expense_date','due_date','reference']" :key="field"><dt class="text-slate-500">{{ t(fieldLabels[field]) }}</dt><dd class="mt-1">{{ field.endsWith('date') ? displayDate(selected[field]) : selected[field] || '—' }}</dd></div></dl>
-          <div class="overflow-x-auto"><table class="w-full text-sm"><thead class="bg-slate-50"><tr><th class="cell text-left">{{ t('expenses.category') }}</th><th class="cell text-left">{{ t('expenses.description') }}</th><th class="cell text-right">{{ t('expenses.amount') }}</th><th class="cell text-right">{{ t('expenses.taxRate') }}</th><th class="cell text-right">{{ t('expenses.total') }}</th></tr></thead><tbody><tr v-for="item in selected.items" :key="item.id" class="border-b"><td class="cell">{{ item.category?.name }}</td><td class="cell whitespace-pre-wrap">{{ item.description || '—' }}</td><td class="cell text-right">{{ money(item.amount) }}</td><td class="cell text-right">{{ item.tax_rate }}%</td><td class="cell text-right">{{ money(item.total) }}</td></tr></tbody></table></div>
-          <div class="ml-auto max-w-sm space-y-2 text-sm"><p class="flex justify-between"><span>{{ t('expenses.subtotal') }}</span><span>{{ money(selected.subtotal) }}</span></p><p class="flex justify-between"><span>{{ t('expenses.tax') }}</span><span>{{ money(selected.tax_amount) }}</span></p><p class="flex justify-between border-t pt-3 text-lg font-semibold"><span>{{ t('expenses.grandTotal') }}</span><span>{{ money(selected.total_amount) }}</span></p></div>
+          <form v-if="canWrite && selected.status === 'unpaid'" @submit.prevent="saveRecipient" class="flex flex-wrap items-end gap-3 rounded-lg border p-4">
+            <label class="form-label flex-1">{{ t('expenses.recipientName') }}<input v-model="recipientName" required maxlength="255" class="input" /></label>
+            <button type="submit" :disabled="saving || !recipientName.trim()" class="btn-secondary">{{ t('expenses.saveRecipient') }}</button>
+          </form>
+          <div class="overflow-x-auto"><table class="w-full text-sm"><thead class="bg-slate-50"><tr><th class="cell text-left">{{ t('expenses.category') }}</th><th class="cell text-left">{{ t('expenses.item') }}</th><th class="cell text-right">{{ t('expenses.quantity') }}</th><th class="cell text-right">{{ t('expenses.amount') }}</th><th class="cell text-right">{{ t('expenses.taxRate') }}</th><th class="cell text-right">{{ t('expenses.total') }}</th></tr></thead><tbody><tr v-for="item in selected.items" :key="item.id" class="border-b"><td class="cell">{{ item.category?.name }}</td><td class="cell whitespace-pre-wrap">{{ item.description || '—' }}</td><td class="cell text-right">{{ money(item.amount) }}</td><td class="cell text-right">{{ item.tax_rate }}%</td><td class="cell text-right">{{ money(item.total) }}</td></tr></tbody></table></div>
+          <div class="ml-auto max-w-sm space-y-2 text-sm"><p class="flex justify-between"><span>{{ t('expenses.subtotal') }}</span><span>{{ money(selected.subtotal) }}</span></p><p class="flex justify-between"><span>{{ t('expenses.tax') }}</span><span>{{ money(selected.tax_amount) }}</span></p><p class="flex justify-between border-t pt-3 text-lg font-semibold"><span>{{ t('expenses.grandTotal') }}</span><span>{{ money(mode === 'batch' ? selectedTotal : selected.total_amount) }}</span></p></div>
           <div v-if="selected.status === 'paid'" class="rounded-lg bg-emerald-50 p-4 text-sm space-y-1"><p>{{ t('expenses.account') }}: {{ selected.payment?.bank_account?.bank_name }} · {{ selected.payment?.bank_account?.account_number }}</p><p>{{ t('expenses.paymentDate') }}: {{ displayDate(selected.payment?.payment_date) }}</p><p>{{ t('expenses.method') }}: {{ methodLabel(selected.payment?.method) }}</p></div>
           <div v-if="selected.payment?.method === 'transfer'" class="rounded-lg border p-4 text-sm space-y-1"><p class="font-semibold">{{ t('expenseEvidence.destination') }}</p><p>{{ selected.destination_bank_name || '—' }} · {{ selected.destination_account_number || '—' }}</p><p>{{ selected.destination_account_name || '—' }}</p></div>
+          <p v-if="selected.status === 'paid'" class="text-sm text-slate-600">{{ t('ui.paymentReference') }}: {{ selected.payment?.reference_number || '—' }}</p>
           <button v-if="selected.status === 'paid' && selected.payment?.method === 'cash'" type="button" @click="printCash" class="btn-secondary">{{ t('expenseEvidence.printCash') }}</button>
           <p v-if="selected.payment?.method === 'cash'" class="text-xs text-slate-500">{{ t('expenseEvidence.cashHint') }}</p>
           <p v-if="selected.notes" class="whitespace-pre-wrap text-sm text-slate-600">{{ selected.notes }}</p>
           <div v-if="selected.files?.length"><p class="text-sm font-semibold mb-2">{{ t('expenses.attachments') }}</p><button v-for="file in selected.files" :key="file.id" @click="downloadFile(file)" class="block py-1 text-sm text-blue-600 hover:underline">{{ file.name }}</button></div>
           <div v-if="canWrite && selected.status !== 'cancelled'" class="rounded-lg border p-4 space-y-3"><label class="form-label">{{ t('expenseEvidence.upload') }}<input type="file" multiple accept=".jpg,.jpeg,.png,.webp,.pdf" @change="chooseFiles" /><span class="text-xs font-normal">{{ t('expenses.attachmentHint') }}</span></label><span v-for="file in files" :key="file.name" class="block text-xs">{{ file.name }}</span><button type="button" @click="uploadEvidence" :disabled="saving || !files.length" class="btn-secondary">{{ t('expenseEvidence.saveEvidence') }}</button></div>
-          <div v-if="canWrite" class="flex flex-wrap justify-end gap-3 pt-4 border-t"><template v-if="selected.status === 'unpaid'"><button @click="removeExpense" :disabled="saving" class="field text-red-600">{{ t('expenses.delete') }}</button><button @click="openForm(selected)" :disabled="saving || !optionsReady" class="btn-secondary">{{ t('expenses.edit') }}</button><button @click="openPayment" :disabled="saving || !optionsReady" class="btn-primary">{{ t('expenses.pay') }}</button></template><button v-if="selected.status !== 'cancelled'" @click="cancelExpense" :disabled="saving" class="field text-red-600">{{ t('expenses.cancel') }}</button></div>
+          <div v-if="canWrite" class="flex flex-wrap justify-end gap-3 pt-4 border-t"><template v-if="selected.status === 'unpaid'"><button v-if="!selected.installation_entry_id" @click="removeExpense" :disabled="saving" class="field text-red-600">{{ t('expenses.delete') }}</button><button v-if="!selected.installation_entry_id" @click="openForm(selected)" :disabled="saving || !optionsReady" class="btn-secondary">{{ t('expenses.edit') }}</button><button @click="openPayment" :disabled="saving || !optionsReady" class="btn-primary">{{ t('expenses.pay') }}</button></template><button v-if="selected.status !== 'cancelled' && !selected.installation_entry_id" @click="cancelExpense" :disabled="saving" class="field text-red-600">{{ t('expenses.cancel') }}</button></div>
         </div>
-        <form v-else-if="mode === 'create' || mode === 'edit' || mode === 'pay'" @submit.prevent="save" class="space-y-5">
-          <template v-if="mode !== 'pay'">
+        <form v-else-if="mode === 'request'" @submit.prevent="requestSelectedPurchase" class="flex justify-end gap-3 border-t pt-5">
+          <button type="button" @click="closeModal" :disabled="saving" class="btn-secondary">{{ t('common.cancel') }}</button>
+          <button type="submit" :disabled="saving || !canRequestPurchase" class="btn-primary">{{ saving ? t('expenses.saving') : t('projectFinance.requestSelected') }}</button>
+        </form>
+        <form v-else-if="mode === 'create' || mode === 'edit' || isPaymentMode" @submit.prevent="save" class="space-y-5">
+          <template v-if="!isPaymentMode">
             <div class="grid sm:grid-cols-2 gap-4"><label class="form-label">{{ t('expenses.vendor') }}<input v-model="form.vendor_name" maxlength="255" class="input" /></label><label class="form-label">{{ t('expenses.reference') }}<input v-model="form.reference" maxlength="255" class="input" /></label><label class="form-label">{{ t('expenses.date') }}<input v-model="form.expense_date" type="date" required class="input" /></label><label class="form-label">{{ t('expenses.dueDate') }}<input v-model="form.due_date" type="date" :min="form.expense_date" class="input" /></label></div>
             <div class="flex flex-wrap justify-between items-center gap-3"><h4 class="font-semibold">{{ t('expenses.category') }}</h4><button type="button" @click="categoryFormOpen = !categoryFormOpen" class="text-sm text-blue-600">+ {{ t('expenses.newCategory') }}</button></div>
             <div v-if="categoryFormOpen" class="flex gap-2 rounded-lg bg-blue-50 p-3"><input v-model="categoryName" maxlength="150" :placeholder="t('expenses.categoryName')" :aria-label="t('expenses.categoryName')" class="input" /><button type="button" @click="addCategory" :disabled="categorySaving || !categoryName.trim()" class="btn-secondary disabled:opacity-40">{{ t('common.save') }}</button></div>
@@ -130,14 +159,15 @@
             <label class="form-label">{{ t('expenses.attachments') }}<input type="file" multiple accept=".jpg,.jpeg,.png,.webp,.pdf" @change="chooseFiles" class="block text-sm mt-2" /><span class="text-xs font-normal text-slate-400">{{ t('expenses.attachmentHint') }}</span><span v-for="file in files" :key="file.name" class="block text-xs text-slate-600">{{ file.name }}</span><span v-for="file in selected?.files || []" :key="file.id" class="block text-xs text-slate-400">{{ file.name }}</span></label>
             <label class="form-label">{{ t('expenses.status') }}<select v-model="form.status" class="input"><option value="unpaid">{{ t('expenses.payLater') }}</option><option value="paid">{{ t('expenses.payNow') }}</option></select></label>
           </template>
-          <label v-if="mode === 'pay'" class="form-label">{{ t('expenseEvidence.upload') }}<input type="file" multiple accept=".jpg,.jpeg,.png,.webp,.pdf" @change="chooseFiles" /><span class="text-xs font-normal">{{ t('expenses.attachmentHint') }}</span><span v-for="file in files" :key="file.name">{{ file.name }}</span></label>
-          <div v-if="(mode === 'pay' || form.status === 'paid') && form.method === 'transfer'" class="grid sm:grid-cols-3 gap-4 rounded-lg border border-blue-100 p-4"><p class="sm:col-span-3 text-sm font-semibold">{{ t('expenseEvidence.destination') }}</p><label class="form-label">{{ t('expenseEvidence.bankName') }}<input v-model="form.destination_bank_name" required maxlength="255" class="input" /></label><label class="form-label">{{ t('expenseEvidence.accountNumber') }}<input v-model="form.destination_account_number" required maxlength="100" class="input" /></label><label class="form-label">{{ t('expenseEvidence.accountName') }}<input v-model="form.destination_account_name" required maxlength="255" class="input" /></label><p class="sm:col-span-3 text-xs text-slate-500">{{ t('expenseEvidence.transferHint') }}</p></div>
-          <p v-if="(mode === 'pay' || form.status === 'paid') && form.method === 'cash'" class="rounded-lg bg-blue-50 p-3 text-sm">{{ t('expenseEvidence.cashHint') }}</p>
-          <div v-if="mode === 'pay' || form.status === 'paid'" class="rounded-lg border border-blue-100 bg-blue-50 p-4 space-y-4">
-            <p v-if="mode === 'pay'" class="font-semibold">{{ t('expenses.grandTotal') }}: {{ money(selected.total_amount) }}</p>
+          <label v-if="isPaymentMode" class="form-label">{{ t('expenseEvidence.upload') }}<input type="file" multiple accept=".jpg,.jpeg,.png,.webp,.pdf" @change="chooseFiles" /><span class="text-xs font-normal">{{ t('expenses.attachmentHint') }}</span><span v-for="file in files" :key="file.name">{{ file.name }}</span></label>
+          <div v-if="(isPaymentMode || form.status === 'paid') && form.method === 'transfer'" class="grid sm:grid-cols-3 gap-4 rounded-lg border border-blue-100 p-4"><p class="sm:col-span-3 text-sm font-semibold">{{ t('expenseEvidence.destination') }}</p><label class="form-label">{{ t('expenseEvidence.bankName') }}<input v-model="form.destination_bank_name" required maxlength="255" class="input" /></label><label class="form-label">{{ t('expenseEvidence.accountNumber') }}<input v-model="form.destination_account_number" required maxlength="100" class="input" /></label><label class="form-label">{{ t('expenseEvidence.accountName') }}<input v-model="form.destination_account_name" required maxlength="255" class="input" /></label><p class="sm:col-span-3 text-xs text-slate-500">{{ t('expenseEvidence.transferHint') }}</p></div>
+          <p v-if="(isPaymentMode || form.status === 'paid') && form.method === 'cash'" class="rounded-lg bg-blue-50 p-3 text-sm">{{ t('expenseEvidence.cashHint') }}</p>
+          <div v-if="isPaymentMode || form.status === 'paid'" class="rounded-lg border border-blue-100 bg-blue-50 p-4 space-y-4">
+            <p v-if="isPaymentMode" class="font-semibold">{{ t('expenses.grandTotal') }}: {{ money(mode === 'batch' ? selectedTotal : selected.total_amount) }}</p>
+            <label v-if="isPaymentMode" class="form-label">{{ t('expenses.recipientName') }}<input v-model="form.vendor_name" required maxlength="255" class="input" /></label>
             <div class="grid sm:grid-cols-2 gap-4"><label class="form-label sm:col-span-2">{{ t('expenses.account') }}<select v-model="form.bank_account_id" required class="input"><option value="">{{ t('expenses.selectAccount') }}</option><option v-for="account in accounts" :key="account.id" :value="account.id">{{ account.bank_name }} · {{ account.account_number }} ({{ money(account.current_balance) }})</option></select></label><label class="form-label">{{ t('expenses.paymentDate') }}<input v-model="form.payment_date" type="date" required class="input" /></label><label class="form-label">{{ t('expenses.method') }}<select v-model="form.method" required class="input"><option v-for="method in methods" :key="method" :value="method">{{ methodLabel(method) }}</option></select></label></div><p class="text-xs text-blue-700">{{ t('expenses.paymentHint') }}</p>
           </div>
-          <div class="flex justify-end gap-3 border-t pt-5"><button type="button" @click="closeModal" :disabled="saving" class="btn-secondary">{{ t('common.cancel') }}</button><button type="submit" :disabled="saving || !optionsReady || categorySaving" class="btn-primary disabled:opacity-40">{{ saving ? t('expenses.saving') : t(mode === 'pay' ? 'expenses.pay' : 'expenses.save') }}</button></div>
+          <div class="flex justify-end gap-3 border-t pt-5"><button type="button" @click="closeModal" :disabled="saving" class="btn-secondary">{{ t('common.cancel') }}</button><button type="submit" :disabled="saving || !optionsReady || categorySaving" class="btn-primary disabled:opacity-40">{{ saving ? t('expenses.saving') : t(isPaymentMode ? 'expenses.pay' : 'expenses.save') }}</button></div>
         </form>
       </DialogPanel></div>
     </Dialog>
@@ -166,6 +196,50 @@ const rows = ref({ data: [], summary: {} });
 const filters = ref(defaults());
 const categories = ref([]), accounts = ref([]), selected = ref(null), form = ref(newForm()), files = ref([]);
 const loading = ref(true), saving = ref(false), optionsReady = ref(false), mode = ref('');
+const isPaymentMode = computed(() => ['pay', 'batch'].includes(mode.value));
+const chosen = ref({}), paymentSuccess = ref(''), recipientName = ref('');
+const routedRequests = ref(0);
+watch(() => selected.value?.vendor_name, name => { recipientName.value = name || ''; });
+const selectedExpenses = computed(() => Object.values(chosen.value));
+const canRequestPurchase = computed(() => selectedExpenses.value.length > 0
+  && selectedExpenses.value.every(expense => expense.status === 'unpaid' && expense.installation_entry_id && Number(expense.installation_entry?.quantity) > 0));
+const selectedTotal = computed(() => selectedExpenses.value.reduce((sum, expense) => sum + Math.round(Number(expense.total_amount) * 100), 0) / 100);
+const selectableExpenses = computed(() => rows.value.data.filter(expense => expense.status === 'unpaid'));
+const allVisibleSelected = computed(() => selectableExpenses.value.length > 0 && selectableExpenses.value.every(expense => chosen.value[expense.id]));
+const someVisibleSelected = computed(() => selectableExpenses.value.some(expense => chosen.value[expense.id]));
+function toggleExpense(expense) {
+  if (chosen.value[expense.id]) delete chosen.value[expense.id];
+  else if (expense.status === 'unpaid' && selectedExpenses.value.length < 100) chosen.value[expense.id] = expense;
+}
+function toggleVisibleSelection() {
+  const remove = allVisibleSelected.value;
+  for (const expense of selectableExpenses.value) {
+    if (remove) delete chosen.value[expense.id];
+    else if (!chosen.value[expense.id] && selectedExpenses.value.length < 100) chosen.value[expense.id] = expense;
+  }
+}
+function openBatchPayment() {
+  if (!selectedExpenses.value.length) return;
+  selected.value = null; form.value = newForm(); files.value = []; formError.value = ''; mode.value = 'batch';
+  const recipients = [...new Set(selectedExpenses.value.map(expense => expense.vendor_name || ''))];
+  if (recipients.length === 1) form.value.vendor_name = recipients[0];
+}
+function openPurchaseRequest() {
+  if (!canRequestPurchase.value) return;
+  selected.value = null; files.value = []; formError.value = ''; mode.value = 'request';
+}
+async function requestSelectedPurchase() {
+  if (saving.value || !canRequestPurchase.value) return;
+  saving.value = true; formError.value = '';
+  try {
+    const response = await api.post('/expenses/request-purchase', { expense_ids: selectedExpenses.value.map(expense => expense.id) });
+    routedRequests.value = response.data.count;
+    paymentSuccess.value = t('projectFinance.requestsCreated', { count: response.data.count });
+    chosen.value = {}; mode.value = ''; files.value = [];
+    await loadExpenses(rows.value.current_page || 1);
+  } catch (error) { formError.value = message(error, 'expenses.saveError'); }
+  finally { saving.value = false; }
+}
 const loadError = ref(''), formError = ref(''), optionsError = ref('');
 const categoryFormOpen = ref(false), categoryName = ref(''), categorySaving = ref(false);
 const statuses = ['unpaid','paid','cancelled'], methods = ['cash','transfer','debit','credit','other'];
@@ -179,6 +253,12 @@ const formSubtotal = computed(() => round(form.value.items.reduce((sum,item) => 
 const formTax = computed(() => round(form.value.items.reduce((sum,item) => sum + tax(item),0)));
 const methodLabel = method => methods.includes(method) ? t(`expenses.${method}`) : method || '—';
 const categoryNames = expense => [...new Set(expense.items.map(item => item.category?.name).filter(Boolean))];
+const quantityLabel = (expense, item) => {
+  const quantity = item.quantity ?? expense.installation_entry?.quantity;
+  if (quantity == null || Number(quantity) <= 0) return '—';
+  const unit = item.unit || expense.installation_entry?.line?.unit || '';
+  return `${Number(quantity).toLocaleString(uiLocale(), { maximumFractionDigits: 3 })} ${unit}`.trim();
+};
 const badge = status => ({ paid: 'bg-emerald-50 text-emerald-700', unpaid: 'bg-amber-50 text-amber-700', cancelled: 'bg-slate-100 text-slate-500' }[status]);
 const isOverdue = expense => expense.status === 'unpaid' && expense.due_date && expense.due_date.slice(0,10) < today();
 const message = (error, fallback) => error.response?.data?.errors ? Object.values(error.response.data.errors).flat().join('\n') : error.response?.data?.message || t(fallback);
@@ -192,7 +272,17 @@ async function loadOptions() {
 }
 async function loadExpenses(page = 1) {
   const id = ++requestId; loading.value = true; loadError.value = '';
-  try { const response = await api.get('/expenses', { params: { ...filters.value, page } }); if (id === requestId) rows.value = response.data; }
+  try {
+    const response = await api.get('/expenses', { params: { ...filters.value, page } });
+    if (id === requestId) {
+      rows.value = response.data;
+      for (const expense of rows.value.data) {
+        if (!chosen.value[expense.id]) continue;
+        if (expense.status !== 'unpaid') delete chosen.value[expense.id];
+        else chosen.value[expense.id] = expense;
+      }
+    }
+  }
   catch (error) { if (id === requestId) loadError.value = message(error,'expenses.loadError'); }
   finally { if (id === requestId) loading.value = false; }
 }
@@ -212,7 +302,17 @@ async function openDetail(id) {
   try { selected.value = (await api.get(`/expenses/${id}`)).data; formError.value = ''; mode.value = 'detail'; }
   catch (error) { loadError.value = message(error,'expenses.loadError'); }
 }
-function openPayment() { form.value = newForm(); files.value = []; mode.value = 'pay'; formError.value = ''; }
+function openPayment() { form.value = newForm(); form.value.vendor_name = selected.value?.vendor_name || ''; files.value = []; mode.value = 'pay'; formError.value = ''; }
+async function saveRecipient() {
+  if (saving.value) return;
+  saving.value = true; formError.value = '';
+  try {
+    selected.value = (await api.put(`/expenses/${selected.value.id}/recipient`, { recipient_name: recipientName.value })).data;
+    if (chosen.value[selected.value.id]) chosen.value[selected.value.id] = selected.value;
+    await loadExpenses(rows.value.current_page || 1);
+  } catch (error) { formError.value = message(error, 'expenses.saveError'); }
+  finally { saving.value = false; }
+}
 function chooseFiles(event) {
   const chosen = [...event.target.files];
   if (chosen.length + (selected.value?.files?.length || 0) > 5 || chosen.some(file => file.size > 10*1024*1024 || !/\.(jpe?g|png|webp|pdf)$/i.test(file.name))) {
@@ -228,11 +328,27 @@ async function addCategory() {
   finally { categorySaving.value = false; }
 }
 async function save() {
+  if (saving.value) return;
   saving.value = true; formError.value = '';
   try {
     let response;
+    if (mode.value === 'batch') {
+      const data = new FormData();
+      selectedExpenses.value.forEach(expense => data.append('expense_ids[]', expense.id));
+      data.append('expected_total', selectedTotal.value.toFixed(2));
+      data.append('recipient_name', form.value.vendor_name);
+      for (const key of ['bank_account_id','payment_date','method','destination_bank_name','destination_account_number','destination_account_name']) data.append(key, form.value[key] || '');
+      files.value.forEach(file => data.append('attachments[]', file));
+      response = await api.post('/expenses/pay-selected', data, { headers: { 'Content-Type': 'multipart/form-data' } });
+      paymentSuccess.value = t('expenses.batchSuccess', { count: response.data.count, total: money(response.data.total_amount), reference: response.data.reference_number });
+      routedRequests.value = 0;
+      chosen.value = {}; selected.value = null; mode.value = ''; files.value = [];
+      await Promise.all([loadExpenses(rows.value.current_page || 1), loadOptions()]);
+      return;
+    }
     if (mode.value === 'pay') {
       const data = new FormData();
+      data.append('recipient_name', form.value.vendor_name);
       for (const key of ['bank_account_id','payment_date','method','destination_bank_name','destination_account_number','destination_account_name']) data.append(key,form.value[key] || '');
       files.value.forEach(file => data.append('attachments[]',file));
       response = await api.post(`/expenses/${selected.value.id}/pay`, data, { headers: { 'Content-Type': 'multipart/form-data' } });

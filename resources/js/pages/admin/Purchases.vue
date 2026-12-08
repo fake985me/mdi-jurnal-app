@@ -109,6 +109,7 @@
                 </td>
                 <td class="cell text-slate-600">
                   {{ typeLabel(purchase.transaction_type) }}
+                  <p class="mt-1 text-xs font-medium" :class="disposition(purchase) === 'asset' ? 'text-amber-700' : 'text-blue-700'">{{ $t(`purchasePage.destination_${disposition(purchase)}`) }}</p>
                 </td>
                 <td class="cell">
                   <p class="font-medium text-slate-800">{{ purchase.supplier?.company || purchase.supplier?.name || purchase.supplier_name }}</p>
@@ -172,11 +173,13 @@
               </div>
             </div>
             <div class="overflow-auto">
+              <p class="mb-4 rounded-lg p-3 text-sm" :class="disposition(selectedPurchase) === 'asset' ? 'bg-amber-50 text-amber-800' : 'bg-blue-50 text-blue-800'">{{ $t(`purchasePage.destinationHelp_${disposition(selectedPurchase)}`) }}</p>
               <table class="w-full text-sm">
                 <thead class="bg-slate-50">
                   <tr>
                     <th class="cell text-left">{{ $t('sales.product') }}</th>
                     <th class="cell text-right">{{ $t('sales.quantity') }}</th>
+                    <th class="cell text-left">{{ $t('purchasePage.destination') }}</th>
                     <th class="cell text-right">{{ $t('ui.price') }}</th>
                     <th class="cell text-right">{{ $t('sales.subtotal') }}</th>
                   </tr>
@@ -184,7 +187,8 @@
                 <tbody>
                   <tr v-for="item in selectedPurchase.items" :key="item.id" class="border-b border-slate-100">
                     <td class="cell">{{ item.product?.title || item.product?.name || item.description || '—' }}</td>
-                    <td class="cell text-right">{{ item.quantity }}</td>
+                    <td class="cell text-right">{{ item.quantity }} {{ item.unit || '' }}</td>
+                    <td class="cell">{{ $t(assetItem(selectedPurchase, item) ? 'purchasePage.destination_asset' : item.product_id ? 'purchasePage.destination_inventory' : 'purchasePage.destination_manual') }}</td>
                     <td class="cell text-right">{{ money(item.unit_price) }}</td>
                     <td class="cell text-right">{{ money(item.subtotal) }}</td>
                   </tr>
@@ -193,6 +197,12 @@
             </div>
              <p class="mt-5 text-right font-semibold">{{ $t('sales.total') }}: {{ money(selectedPurchase.total_amount) }}</p>
              <p v-if="selectedPurchase.notes" class="mt-5 whitespace-pre-wrap text-sm text-slate-600">{{ selectedPurchase.notes }}</p>
+             <form v-if="selectedPurchase.transaction_type === 'request' && selectedPurchase.status !== 'cancelled' && canWrite" @submit.prevent="convertRequest" class="mt-5 space-y-3 rounded-lg border p-4">
+               <p class="text-sm text-gray-600">{{ t('projectFinance.convertHelp') }}</p>
+               <label class="block text-sm">{{ t('ui.supplier') }}<input v-model="conversionSupplier" required maxlength="255" class="input mt-1" /></label>
+               <p v-if="conversionError" role="alert" class="text-sm text-red-700">{{ conversionError }}</p>
+               <button :disabled="converting" type="submit" class="btn-primary">{{ t('projectFinance.convert') }}</button>
+             </form>
           </DialogPanel>
         </div>
     </Dialog>
@@ -207,6 +217,7 @@ import { PlusIcon, ChevronDownIcon, DocumentTextIcon, XMarkIcon } from '@heroico
 import api from '../../services/api';
 import { displayDate, uiLocale } from '../../utils/uiText';
 import { purchaseTypes } from '../../utils/purchaseTypes';
+import { useAuthStore } from '../../stores/auth';
 const { t } = useI18n();
 const route = useRoute();
 const router = useRouter();
@@ -216,11 +227,28 @@ const purchases = ref({ data: [], summary: { count: 0, total: 0 } });
 const loading = ref(true);
 const loadError = ref('');
 const selectedPurchase = ref(null);
+const canWrite = computed(() => ['superadmin','admin','staff','sales'].includes(useAuthStore().user?.role));
+const conversionSupplier = ref(''), conversionError = ref(''), converting = ref(false);
+watch(selectedPurchase, value => { conversionSupplier.value = value?.supplier_name || ''; conversionError.value = ''; });
+async function convertRequest() {
+  if (converting.value) return;
+  converting.value = true; conversionError.value = '';
+  try { selectedPurchase.value = (await api.post(`/purchases/${selectedPurchase.value.id}/convert-request`, { supplier_name: conversionSupplier.value })).data; await loadPurchases(); }
+  catch (error) { conversionError.value = error.response?.data?.message || t('projectFinance.loadError'); }
+  finally { converting.value = false; }
+}
 const deleting = ref(null);
 let timer;
 let requestId = 0;
 const money = value => new Intl.NumberFormat(uiLocale(), { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 }).format(Number(value) || 0);
 const typeLabel = value => t(purchaseTypes.find(type => type.value === (value || 'order'))?.label || 'purchasePage.order');
+const assetItem = (purchase, item) => [true, 1, '1'].includes(item.is_for_asset ?? purchase.is_for_asset);
+const disposition = purchase => {
+  const items = purchase.items || [];
+  if (!items.length) return [true, 1, '1'].includes(purchase.is_for_asset) ? 'asset' : 'inventory';
+  const assets = items.filter(item => assetItem(purchase, item)).length;
+  return assets === items.length ? 'asset' : assets > 0 ? 'mixed' : items.some(item => item.product_id) ? 'inventory' : 'manual';
+};
 const status = purchase => purchase.status === 'cancelled' ? 'cancelled' : ['request', 'quotation'].includes(purchase.transaction_type) ? 'recorded' : purchase.payment_status || purchase.status;
 const statusLabel = purchase => status(purchase) === 'recorded' ? t('purchasePage.recorded') : t(`labels.${status(purchase)}`);
 const statusClass = purchase => ({ paid: 'bg-emerald-50 text-emerald-700', unpaid: 'bg-amber-50 text-amber-700', partial: 'bg-blue-50 text-blue-700', recorded: 'bg-blue-50 text-blue-700', cancelled: 'bg-slate-100 text-slate-500' }[status(purchase)]);
@@ -250,7 +278,7 @@ const deletePurchase = async purchase => {
   catch (error) { alert(error.response?.data?.message || t('purchasePage.deleteError')); }
   finally { deleting.value = null; }
 };
-onMounted(() => loadPurchases());
+onMounted(async () => { loadPurchases(); if (route.query.purchase) { try { selectedPurchase.value = (await api.get(`/purchases/${route.query.purchase}`)).data; } catch { loadError.value = t('purchasePage.loadError'); } } });
 onBeforeUnmount(() => { clearTimeout(timer); ++requestId; });
 </script>
 <style scoped>

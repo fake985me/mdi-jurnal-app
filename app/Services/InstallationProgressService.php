@@ -64,9 +64,9 @@ class InstallationProgressService
         $records = $line->entries()->whereNull('voided_at')->get();
         $sum = fn ($kind) => (float) $records->where('kind', $kind)->sum('quantity');
         $received = min((float) $line->quantity, (float) ($source['received'] ?? 0));
-        // A confirmed dispatch establishes physical availability, independently
-        // of when purchasing costs are recorded. A funding request alone does not.
-        // Use max below: purchases and dispatches can describe the same goods.
+        // Purchases establish availability for new shipments. Old request-backed
+        // dispatches remain valid for historical receipts. Use max to avoid
+        // counting the same goods twice through purchases and old dispatches.
         $requests = $records->where('kind', 'request')->where('category', 'material');
         $dispatchedKeys = $requests->isNotEmpty() && Schema::hasTable('delivery_fulfillments')
             ? DeliveryFulfillment::whereIn('request_key', $requests->map(fn ($entry) => 'installation-'.$entry->id))

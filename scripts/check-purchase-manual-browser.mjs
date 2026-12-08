@@ -66,6 +66,10 @@ try {
   await call('Fetch.enable', {patterns:[{urlPattern: origin+'/api/*'}]});
   await call('Page.navigate', {url:origin+'/dashboard/purchases/create'});
   await until(`!!document.querySelector('select option[value="1"]')`, 'purchase form');
+  assert.equal(await evaluate(`document.querySelector('select[name=purchase_destination]').value`), 'false', 'Default allocation is resale inventory');
+  await set('select[name=purchase_destination]', 'true');
+  await until(`!!document.querySelector('.bg-amber-50')`, 'asset allocation explanation');
+  await set('select[name=purchase_destination]', 'false');
   await evaluate(`Array.from(document.querySelectorAll('button')).find(e=>e.innerText.includes('Produk Baru')).click()`);
   await until(`!!document.querySelector('.fixed form')`, 'quick product modal');
   await evaluate(`document.querySelector('.fixed input[type=checkbox]').click()`);
@@ -76,8 +80,8 @@ try {
   assert.equal(productWrites.length,0,'Manual addition must not create a product');
   assert.equal(await evaluate(`document.querySelector('input[aria-label="Nama barang"]').value`),'Custom cable');
   await evaluate(`Array.from(document.querySelectorAll('button')).find(e=>e.innerText.includes('Tambah Item')).click()`);
-  await until(`document.querySelectorAll('.grid.grid-cols-12').length===2`, 'second row');
-  await set('.grid.grid-cols-12 select', '1');
+  await until(`document.querySelectorAll('[data-testid=purchase-line-item]').length===2`, 'second row');
+  await set('[data-testid=purchase-line-item] select', '1');
   await set('input[required]:not([type])', 'PO-MANUAL-BROWSER');
   await evaluate(`(() => {const form=document.querySelector('main form'); const inputs=[...form.querySelectorAll('input[required]:not([type])')]; const supplier=inputs.find(e=>e.value==='' && !e.hasAttribute('aria-label'));supplier.value='Supplier Test';supplier.dispatchEvent(new Event('input',{bubbles:true}));})()`);
   await evaluate(`document.querySelector('main form').requestSubmit()`);

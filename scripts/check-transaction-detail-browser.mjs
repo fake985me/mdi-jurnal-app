@@ -78,10 +78,11 @@ try {
   assert.ok(await evaluate(`document.querySelector('main').innerText.includes('Router Browser') && document.querySelector('main').innerText.includes('Bank Test 123456') && document.querySelector('main').innerText.includes('Administrator Test')`));
   assert.equal(await evaluate(`document.querySelectorAll('main tbody tr').length`),2);
   assert.ok(await evaluate(`document.querySelector('main').innerText.includes('Uang Muka')`));
+  await evaluate(`window.__transactionBeforeReload = true`);
   await call('Page.reload');
-  await until(`document.querySelector('main')?.innerText.includes('Custom cable Browser')`,'refresh retains detail');
+  await until(`!window.__transactionBeforeReload && document.querySelector('main')?.innerText.includes('Custom cable Browser')`,'refresh retains detail');
   assert.ok(await evaluate(`document.documentElement.scrollWidth <= innerWidth`),'No horizontal document overflow');
-  await evaluate(`document.querySelector('main a').click()`);
+  await evaluate(`document.querySelector('main a.btn-secondary').click()`);
   await until(`location.pathname.endsWith('/transactions') && document.querySelector('main tbody')?.innerText.includes('PO-DETAIL-BROWSER')`,'back to list');
   assert.ok(listQueries.some(q=>new URLSearchParams(q).get('search')==='PAY' && new URLSearchParams(q).get('status')==='paid' && new URLSearchParams(q).get('page')==='2'));
   assert.equal(await evaluate(`document.querySelector('main input[type=search]').value`),'PAY');

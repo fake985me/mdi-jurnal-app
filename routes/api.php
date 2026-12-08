@@ -113,10 +113,14 @@ Route::middleware(['auth:sanctum', \App\Http\Middleware\AuthorizeInternalApi::cl
     Route::get('/sales-statistics', [App\Http\Controllers\Api\SaleController::class, 'statistics']);
 
     // Purchases
+    Route::post('/purchases/{purchase}/convert-request', [App\Http\Controllers\Api\PurchaseController::class, 'convertRequest']);
     Route::apiResource('purchases', App\Http\Controllers\Api\PurchaseController::class);
 
     Route::get('/expense-categories', [App\Http\Controllers\Api\ExpenseController::class, 'categories']);
     Route::post('/expense-categories', [App\Http\Controllers\Api\ExpenseController::class, 'storeCategory']);
+    Route::post('/expenses/pay-selected', [App\Http\Controllers\Api\ExpenseController::class, 'paySelected']);
+    Route::post('/expenses/request-purchase', [App\Http\Controllers\Api\ExpenseController::class, 'requestPurchase']);
+    Route::put('/expenses/{expense}/recipient', [App\Http\Controllers\Api\ExpenseController::class, 'updateRecipient']);
     Route::post('/expenses/{expense}/pay', [App\Http\Controllers\Api\ExpenseController::class, 'pay']);
     Route::post('/expenses/{expense}/attachments', [App\Http\Controllers\Api\ExpenseController::class, 'uploadAttachments']);
     Route::post('/expenses/{expense}/cancel', [App\Http\Controllers\Api\ExpenseController::class, 'cancel']);
@@ -215,6 +219,7 @@ Route::middleware(['auth:sanctum', \App\Http\Middleware\AuthorizeInternalApi::cl
     // Project Progress & Materials
     Route::post('/project-investments/{id}/update-progress', [App\Http\Controllers\Api\ProjectInvestmentController::class, 'updateProgress']);
     Route::get('/project-investments/{id}/progress-history', [App\Http\Controllers\Api\ProjectInvestmentController::class, 'progressHistory']);
+    Route::get('/project-investments/{project}/financial-history', [App\Http\Controllers\Api\ProjectFinancialHistoryController::class, 'show']);
     Route::prefix('project-investments/{project}')->group(function () {
         Route::get('/materials', [App\Http\Controllers\Api\ProjectMaterialController::class, 'index']);
         Route::post('/materials', [App\Http\Controllers\Api\ProjectMaterialController::class, 'store']);

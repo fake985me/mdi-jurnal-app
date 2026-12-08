@@ -50,6 +50,7 @@
         <p v-for="transfer in project.legacy_transfers" :key="transfer.id">{{ transfer.transfer_code }} / {{ transfer.product?.title }} x {{ transfer.quantity }} / {{ $label(transfer.status) }}</p>
       </div>
       <p v-if="success" class="rounded-lg bg-green-50 p-4 text-green-700">{{ $ui(success) }}</p>
+      <ProjectFinancialHistory :project-id="project.id" />
       <ProjectManagementTabs ref="managementTabs" :project="project" @refresh="refreshProject">
         <template #items>
       <router-link to="/dashboard/deliveries" class="block mb-3 text-sm text-indigo-600">{{ $t('projectShipping.manualHint') }}</router-link>
@@ -102,6 +103,7 @@ import api from '../../services/api';
 import { useAuthStore } from '../../stores/auth';
 import ProjectManagementTabs from '../../components/ProjectManagementTabs.vue';
 import ProjectLifecycleActions from '../../components/ProjectLifecycleActions.vue';
+import ProjectFinancialHistory from '../../components/ProjectFinancialHistory.vue';
 import { projectTypeKey, projectTypeBadge } from '../../utils/projectTypes';
 const route = useRoute(), auth = useAuthStore();
 const managementTabs = ref(null);

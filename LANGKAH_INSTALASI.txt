@@ -19,10 +19,17 @@ BAGIAN A — PENGHAPUSAN DATABASE & FILE DEVELOPMENT LAMA
      Remove-Item -Path .env.development, storage/logs/development.log, storage/framework/development, storage/app/private/security/development-login.txt -Recurse -Force -ErrorAction SilentlyContinue
 
 3. Hapus database MySQL "mdiapp_development" beserta user "mdiapp_dev":
-   Perintah MySQL:
-     DROP DATABASE IF EXISTS mdiapp_development;
-     DROP USER IF EXISTS 'mdiapp_dev'@'localhost';
-     DROP USER IF EXISTS 'mdiapp_dev'@'127.0.0.1';
+   Perintah MySQL: cari tahu posisi mysql : Get-ChildItem "C:\laragon\bin\mysql" -Filter mysql.exe -Recurse
+   akan muncul 
+        Directory: C:\laragon\bin\mysql\mysql-8.4.3-winx64\bin
+   lalu jalankan
+   & "C:\laragon\bin\mysql\mysql-8.4.3-winx64\bin\mysql.exe" -u root -p 
+   jika muncul 
+        mysql>
+   Dan jalankan
+     DROP DATABASE IF EXISTS mdi_jurnal;
+     DROP USER IF EXISTS 'mdi_jurnal'@'localhost';
+     DROP USER IF EXISTS 'mdi_jurnal'@'127.0.0.1';
 
 
 ------------------------------------------------------------------------
@@ -71,11 +78,11 @@ LANGKAH 3: Siapkan file .env standar & generate APP_KEY
 
      # Diisi sementara untuk membuat akun SuperAdmin saat db:seed
      # Password wajib minimal 16 karakter
-     BOOTSTRAP_ADMIN_EMAIL=admin@perusahaan.com
+     BOOTSTRAP_ADMIN_EMAIL=admin@moimstonedasanindonesia.com
      BOOTSTRAP_ADMIN_PASSWORD=AdminMdiJurnal2026!Strong
 
      # Daftar email yang diizinkan masuk ke Dashboard (pisahkan koma)
-     INTERNAL_ALLOWED_EMAILS=admin@perusahaan.com
+     INTERNAL_ALLOWED_EMAILS=admin@moimstonedasanindonesia.com
 
 3. Buat kunci enkripsi aplikasi Laravel:
      php artisan key:generate
@@ -157,3 +164,37 @@ LANGKAH 8: Login Pertama & Kode OTP 2FA
      email pengguna tersebut juga ditambahkan ke INTERNAL_ALLOWED_EMAILS
      di dalam file .env lalu jalankan: php artisan config:clear
 ========================================================================
+
+SEEDER DARI DATABASE AKTIF
+
+Snapshot tersedia di database/seeders/data/current-database.json.
+Seeder: Database\Seeders\CurrentDatabaseSeeder.
+
+Memuat data ke database tujuan:
+1. Atur koneksi database tujuan di .env.
+2. Jalankan php artisan config:clear jika konfigurasi sebelumnya di-cache.
+3. Jalankan php artisan migrate.
+4. Jalankan php artisan db:seed --class=CurrentDatabaseSeeder.
+
+Seeder ini dipanggil secara eksplisit. DatabaseSeeder bawaan tetap tersedia
+untuk instalasi tanpa snapshot. Jangan jalankan seeder CMS bawaan setelah
+snapshot jika ingin mempertahankan konten hasil ekspor.
+
+Memperbarui snapshot dari database sumber:
+  php artisan db:export-seeder --force
+
+Ekspor hanya membaca database. Seeder memasukkan data dengan ID aslinya,
+memperbarui data yang memiliki primary/unique key sama, dan tidak menghapus
+baris lain di database tujuan. Gunakan database tujuan kosong yang sudah
+dimigrasi untuk mendapatkan salinan data sesuai snapshot.
+
+Data mencakup tabel bisnis, CMS, pivot, stok, pengguna, dan soft-deleted rows.
+Hash password pengguna dipertahankan agar akun tetap dapat digunakan.
+Remember token dikosongkan. Sesi, token API/reset password, kode 2FA,
+cache, antrean, dan riwayat migrasi tidak diekspor.
+
+File snapshot diabaikan oleh Git karena memuat data internal dan hash password.
+Saat memindahkan aplikasi, salin file snapshot secara terpisah bersama kode.
+File gambar/lampiran tidak tertanam dalam snapshot; salin juga storage/app/public
+dan direktori aset yang dirujuk data, lalu jalankan php artisan storage:link.
+

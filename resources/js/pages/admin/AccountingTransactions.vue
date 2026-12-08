@@ -19,7 +19,7 @@
       <div v-else class="overflow-x-auto">
         <table class="min-w-full text-sm">
           <thead class="table-header"><tr>
-            <th class="px-4 py-3 text-left">{{ $t('sales.date') }}</th><th class="px-4 py-3 text-left">{{ $t('ui.type') }}</th><th class="px-4 py-3 text-left">{{ $t('ui.documentReference') }}</th><th class="px-4 py-3 text-left">{{ $t('ui.customerSupplierProject') }}</th><th class="px-4 py-3 text-right">{{ $t('ui.amount') }}</th><th class="px-4 py-3 text-right">{{ $t('sales.tax') }}</th><th class="px-4 py-3 text-left">{{ $t('ui.methodBank') }}</th><th class="px-4 py-3 text-left">{{ $t('projectInvestment.materials.status') }}</th><th class="px-4 py-3 text-right">{{ $t('sales.actions') }}</th>
+            <th class="px-4 py-3 text-left">{{ $t('sales.date') }}</th><th class="px-4 py-3 text-left">{{ $t('ui.type') }}</th><th class="px-4 py-3 text-left">{{ $t('ui.documentReference') }}</th><th class="px-4 py-3 text-left">{{ $t('ui.customerSupplierProject') }}</th><th class="px-4 py-3 text-right">{{ $t('ui.amount') }}</th><th class="px-4 py-3 text-right">{{ $t('ui.invoiceTotal') }}</th><th class="px-4 py-3 text-right">{{ $t('sales.tax') }}</th><th class="px-4 py-3 text-left">{{ $t('ui.methodBank') }}</th><th class="px-4 py-3 text-left">{{ $t('projectInvestment.materials.status') }}</th><th class="px-4 py-3 text-right">{{ $t('sales.actions') }}</th>
           </tr></thead>
           <tbody class="divide-y divide-gray-200 bg-white">
             <tr v-for="transaction in transactions.data" :key="transaction.id" class="hover:bg-gray-50">
@@ -28,12 +28,13 @@
               <td class="px-4 py-3"><p class="font-medium">{{ transaction.payable_reference || '-' }}</p><p class="text-xs text-gray-500">{{ transaction.reference_number || '-' }}</p></td>
               <td class="px-4 py-3">{{ transaction.payable_party || '-' }}</td>
               <td class="px-4 py-3 text-right whitespace-nowrap">{{ currency(transaction.amount) }}</td>
+              <td class="px-4 py-3 text-right font-semibold whitespace-nowrap">{{ transaction.invoice_total != null ? currency(transaction.invoice_total) : '—' }}</td>
               <td class="px-4 py-3 text-right whitespace-nowrap">{{ currency(transaction.tax_amount) }}<p v-if="transaction.tax_type" class="text-xs text-gray-500">{{ transaction.tax_type.toUpperCase() }} {{ transaction.tax_rate }}%</p></td>
               <td class="px-4 py-3"><p>{{ transaction.method || '-' }}</p><p class="text-xs text-gray-500">{{ transaction.bank_account?.bank_name || '-' }}</p></td>
               <td class="px-4 py-3"><span :class="statusBadge(transaction.status)">{{ $ui(statusLabels[transaction.status] || transaction.status) }}</span></td>
               <td class="px-4 py-3 text-right"><router-link :to="{ name: 'AccountingTransactionDetail', params: { id: transaction.id }, query: { ...filters, page: transactions.current_page || 1 } }" class="font-medium text-indigo-600 hover:underline">{{ $t('ui.details') }}</router-link></td>
             </tr>
-            <tr v-if="!transactions.data?.length"><td colspan="9" class="p-8 text-center text-gray-500">{{ $t('ui.noTransactionsMatchTheseFilters') }}</td></tr>
+            <tr v-if="!transactions.data?.length"><td colspan="10" class="p-8 text-center text-gray-500">{{ $t('ui.noTransactionsMatchTheseFilters') }}</td></tr>
           </tbody>
         </table>
       </div>

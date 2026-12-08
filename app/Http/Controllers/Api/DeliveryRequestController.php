@@ -226,7 +226,7 @@ class DeliveryRequestController extends Controller
                 if (in_array($type, ['sale', 'material'], true) && $source->project_investment_id
                     && app(InstallationShipmentService::class)->projectIds()->contains($source->project_investment_id)
                     && !$this->sourceRows()->contains('id', $key)) {
-                    throw new \RuntimeException('Gunakan pengiriman dari request material RAB Instalasi.');
+                    throw new \RuntimeException('Gunakan pengiriman dari pembelian material aktual RAB Instalasi.');
                 }
                 \App\Services\DeliveryGroupService::assertDirectAccess($key);
                 if (($type === 'sale' && $source->status === 'cancelled') ||

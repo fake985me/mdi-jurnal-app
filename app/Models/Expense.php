@@ -14,6 +14,7 @@ class Expense extends Model
 
     public function items() { return $this->hasMany(ExpenseItem::class); }
     public function user() { return $this->belongsTo(User::class); }
+    public function installationEntry() { return $this->belongsTo(InstallationEntry::class); }
     public function payment() { return $this->morphOne(Payment::class, 'payable'); }
     public function getFilesAttribute(): array
     {

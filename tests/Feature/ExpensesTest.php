@@ -113,6 +113,86 @@ class ExpensesTest extends TestCase
         $this->getJson('/api/expenses?end_date=2026-09-30')->assertOk()->assertJsonPath('total', 1);
     }
 
+    private function batchPayload(array $ids, float $total = 322): array
+    {
+        return ['expense_ids' => $ids, 'expected_total' => $total, 'bank_account_id' => 1,
+            'payment_date' => '2026-12-07', 'method' => 'transfer', 'destination_bank_name' => 'Receiving Bank',
+            'destination_account_number' => '987', 'destination_account_name' => 'Recipient'];
+    }
+
+    public function test_selected_expenses_share_one_reference_and_debit_only_their_combined_total_once(): void
+    {
+        $ids = [
+            $this->postJson('/api/expenses', $this->payload())->assertCreated()->json('id'),
+            $this->postJson('/api/expenses', $this->payload())->assertCreated()->json('id'),
+        ];
+        $paymentIds = DB::table('payments')->pluck('id')->all();
+        $response = $this->postJson('/api/expenses/pay-selected', $this->batchPayload($ids))->assertOk()
+            ->assertJsonPath('count', 2)->assertJsonPath('total_amount', 322);
+        $reference = $response->json('reference_number');
+        $this->assertStringStartsWith('EXP-PAY-', $reference);
+        foreach ($ids as $id) {
+            $this->getJson('/api/expenses/'.$id)->assertOk()->assertJsonPath('status', 'paid')
+                ->assertJsonPath('payment.reference_number', $reference)
+                ->assertJsonPath('destination_account_number', '987');
+        }
+        $this->assertEquals(678, BankAccount::find(1)->current_balance);
+        $this->assertSame($paymentIds, DB::table('payments')->pluck('id')->all());
+        $this->postJson('/api/expenses/pay-selected', $this->batchPayload($ids))->assertUnprocessable();
+        $this->assertEquals(678, BankAccount::find(1)->current_balance);
+        $this->assertDatabaseCount('payments', 2);
+    }
+
+    public function test_stale_totals_paid_or_cancelled_rows_and_duplicate_selections_cannot_partially_pay(): void
+    {
+        $a = $this->postJson('/api/expenses', $this->payload())->assertCreated()->json('id');
+        $b = $this->postJson('/api/expenses', $this->payload())->assertCreated()->json('id');
+        $this->postJson('/api/expenses/pay-selected', $this->batchPayload([$a, $b], 321))->assertUnprocessable();
+        $this->postJson('/api/expenses/pay-selected', $this->batchPayload([$a, $a]))->assertUnprocessable();
+        $this->postJson('/api/expenses/pay-selected', $this->batchPayload([$a, 999999]))->assertUnprocessable();
+        $this->assertEquals(1000, BankAccount::find(1)->current_balance);
+        $this->assertEquals(0, Expense::where('status', 'paid')->count());
+        $this->postJson('/api/expenses/'.$b.'/cancel')->assertOk();
+        $this->postJson('/api/expenses/pay-selected', $this->batchPayload([$a, $b]))->assertUnprocessable();
+        $this->assertSame('unpaid', Expense::find($a)->status);
+        $this->assertSame('unpaid', Expense::find($a)->payment->status);
+        $this->assertEquals(1000, BankAccount::find(1)->current_balance);
+    }
+
+    public function test_combined_payment_evidence_is_private_and_available_from_each_expense(): void
+    {
+        $ids = [
+            $this->postJson('/api/expenses', $this->payload())->assertCreated()->json('id'),
+            $this->postJson('/api/expenses', $this->payload())->assertCreated()->json('id'),
+        ];
+        $data = $this->batchPayload($ids) + ['attachments' => [UploadedFile::fake()->create('combined-transfer.pdf', 2, 'application/pdf')]];
+        $this->post('/api/expenses/pay-selected', $data, ['Accept' => 'application/json'])->assertOk();
+        $paths = [];
+        foreach ($ids as $id) {
+            $this->getJson('/api/expenses/'.$id)->assertOk()->assertJsonPath('files.0.name', 'combined-transfer.pdf')
+                ->assertJsonMissingPath('files.0.path')->assertJsonMissingPath('attachments');
+            $file = Expense::find($id)->attachments[0];
+            $paths[] = $file['path'];
+            $this->get('/api/expenses/'.$id.'/attachments/'.$file['id'])->assertOk()->assertDownload('combined-transfer.pdf');
+        }
+        $this->assertSame($paths[0], $paths[1]);
+        $this->assertEquals(678, BankAccount::find(1)->current_balance);
+    }
+
+    public function test_selected_payment_requires_an_active_account_destination_and_write_access(): void
+    {
+        $id = $this->postJson('/api/expenses', $this->payload())->assertCreated()->json('id');
+        $data = $this->batchPayload([$id], 161);
+        $this->postJson('/api/expenses/pay-selected', array_replace($data, ['destination_account_number' => '']))->assertUnprocessable();
+        BankAccount::find(1)->update(['is_active' => false]);
+        $this->postJson('/api/expenses/pay-selected', $data)->assertUnprocessable();
+        BankAccount::find(1)->update(['is_active' => true]);
+        $this->actingAs(new User(['email' => 'fixture@example.test', 'role' => 'viewer']), 'sanctum');
+        $this->postJson('/api/expenses/pay-selected', $data)->assertForbidden();
+        $this->assertSame('unpaid', Expense::find($id)->status);
+        $this->assertEquals(1000, BankAccount::find(1)->current_balance);
+    }
+
     public function test_receipts_are_private_and_removed_with_deleted_drafts(): void
     {
         $response = $this->post('/api/expenses', $this->payload(['attachments' => [UploadedFile::fake()->create('receipt.pdf', 2, 'application/pdf')]]), ['Accept' => 'application/json']);

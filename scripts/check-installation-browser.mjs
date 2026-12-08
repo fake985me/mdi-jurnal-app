@@ -81,7 +81,11 @@ const until = async (expression, label) => {
   throw new Error(`Timed out: ${label}`);
 };
 const set = (selector,value) => evaluate(`(() => {const e=document.querySelector(${JSON.stringify(selector)});e.value=${JSON.stringify(value)};e.dispatchEvent(new Event(e.tagName==='SELECT'?'change':'input',{bubbles:true}));})()`);
-const tab = name => evaluate(`[...document.querySelectorAll('main nav button')].find(e=>e.innerText.includes(${JSON.stringify(name)})).click()`);
+const tab = async name => {
+  await until(`!![...document.querySelectorAll('main nav button')].find(e=>e.innerText.includes(${JSON.stringify(name)}) && !e.disabled)`, 'enabled tab '+name);
+  await evaluate(`[...document.querySelectorAll('main nav button')].find(e=>e.innerText.includes(${JSON.stringify(name)})).click()`);
+  await until(`document.querySelector('main nav button[aria-current=page]')?.innerText.includes(${JSON.stringify(name)})`, 'tab '+name);
+};
 try{
   await call('Page.enable');await call('Runtime.enable');
   await call('Emulation.setDeviceMetricsOverride',{width:1440,height:1000,deviceScaleFactor:1,mobile:false});
@@ -138,6 +142,7 @@ try{
   for(const kind of ['request','purchase','delivery','installation','testing']){
     await tab(kind === 'request' ? 'Pengajuan dana' : 'Realisasi & progres');
     await set('[name=line_id]',1);await set('[name=kind]',kind);await set('[name=reference]','DOC-BROWSER');
+    if(kind==='purchase') await until(`document.querySelector('[data-testid=entry-form]')?.innerText.includes('Dokumen pengiriman material tersedia setelah aktivitas')`, 'actual purchase shipment explanation');
     if(['request','purchase'].includes(kind))await set('[name=amount]',100);
     if(kind!=='request')await set('[data-testid=entry-form] [name=quantity]',1);
     const count=report.entries.length;

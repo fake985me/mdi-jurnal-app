@@ -86,6 +86,35 @@ class SalesInvoiceTest extends TestCase
         $this->getJson('/api/sales')->assertOk()->assertJsonPath('data.0.payment_status', 'cancelled');
     }
 
+    public function test_scheduled_dp_shows_projected_balance_without_recording_money_as_paid(): void
+    {
+        $sale = Sale::create(['invoice_number' => 'INV-PRJ-DP', 'customer_name' => 'Client One',
+            'status' => 'pending', 'total_amount' => 535522500, 'grand_total' => 594429975]);
+        $dp = $sale->payments()->create(['payment_type' => 'dp', 'amount' => 178328992.50, 'status' => 'unpaid']);
+        $sale->payments()->create(['payment_type' => 'full', 'amount' => 416100982.50, 'status' => 'unpaid']);
+
+        $this->getJson('/api/sales')->assertOk()
+            ->assertJsonPath('data.0.scheduled_down_payment', 178328992.5)
+            ->assertJsonPath('data.0.down_payment_percentage', 30)
+            ->assertJsonPath('data.0.balance_after_down_payment', 416100982.5)
+            ->assertJsonPath('data.0.amount_paid', 0)
+            ->assertJsonPath('data.0.balance_due', 594429975)
+            ->assertJsonPath('data.0.payment_status', 'open');
+        $this->assertSame('unpaid', $dp->fresh()->status);
+
+        $dp->update(['status' => 'paid']);
+        $this->getJson('/api/sales')->assertOk()
+            ->assertJsonPath('data.0.scheduled_down_payment', 0)
+            ->assertJsonPath('data.0.balance_after_down_payment', null)
+            ->assertJsonPath('data.0.amount_paid', 178328992.5)
+            ->assertJsonPath('data.0.balance_due', 416100982.5);
+
+        $dp->update(['status' => 'cancelled']);
+        $this->getJson('/api/sales')->assertOk()
+            ->assertJsonPath('data.0.scheduled_down_payment', 0)
+            ->assertJsonPath('data.0.balance_due', 594429975);
+    }
+
     public function test_invoice_accepts_other_recipient_and_uses_unique_numbers(): void
     {
         $data = $this->payload(); unset($data['customer_id']);

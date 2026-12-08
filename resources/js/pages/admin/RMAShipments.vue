@@ -2,13 +2,13 @@
   <div class="space-y-6">
     <div class="flex flex-wrap justify-between items-center gap-3">
       <div>
-        <h2 v-if="!embedded" class="text-2xl font-bold bg-gradient-to-r from-blue-600 to-indigo-600 bg-clip-text text-transparent">
+        <h2 v-if="!embedded" class="text-2xl font-bold bg-linear-to-r from-blue-600 to-indigo-600 bg-clip-text text-transparent">
           {{ $t('pageTitles.RMAShipments') }}
         </h2>
         <p class="text-sm text-gray-600 mt-1">{{ $t('ui.permintaanShipmentDibuatOtomatisUntukRmaPenggantianStokBerkurangSaatPengirimanDikonfirmasi') }}</p>
       </div>
       <button @click="showModal = true; resetForm()"
-        class="px-6 py-3 bg-gradient-to-r from-blue-600 to-blue-700 text-white rounded-lg hover:from-blue-700 hover:to-blue-800 transition-all duration-200 shadow-md hover:shadow-lg font-medium">
+        class="px-6 py-3 bg-linear-to-r from-blue-600 to-blue-700 text-white rounded-lg hover:from-blue-700 hover:to-blue-800 transition-all duration-200 shadow-md hover:shadow-lg font-medium">
         {{ $t('ui.newShipment') }}
       </button>
     </div>
@@ -38,7 +38,7 @@
       </div>
 
       <div v-else class="overflow-x-auto">
-      <table class="min-w-[1100px] w-full">
+      <table class="min-w-275 w-full">
         <thead class="table-header">
           <tr>
             <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">{{ $t('ui.shipmentCode') }}</th>

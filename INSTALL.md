@@ -128,6 +128,38 @@ php artisan migrate
 
 Perintah ini akan membuat seluruh skema tabel (pengguna, hak akses, produk, kategori, gudang, stok, penjualan, pembelian, proyek investasi/instalasi, RAB & progres instalasi, garansi, RMA, peminjaman, akuntansi, pembayaran, pajak, hingga CMS).
 
+Untuk database lama yang sudah memiliki pengajuan dana proyek, jalankan setelah migrasi:
+
+```bash
+php artisan projects:sync-request-expenses
+```
+
+Perintah ini membuat satu expense berstatus **Belum Dibayar** untuk setiap pengajuan dana aktif yang belum terhubung. Aman dijalankan ulang tanpa membuat duplikat. Pengajuan baru, baik manual maupun impor Excel, otomatis membuat expense. Pembayaran dilakukan dari halaman Expenses; pembatalan pengajuan dari proyek ikut membatalkan expense yang belum dibayar.
+
+Pengajuan dana pada tab **Pengajuan Dana** di RAB project dapat diproses melalui
+**Expenses** atau **Purchase Request**. Pilihan berlaku untuk pengajuan manual dan
+impor Excel. Jalur Purchase Request memerlukan quantity, lalu supplier dilengkapi
+di detail Purchases untuk memproses PR menjadi PO dan membuat tagihan belum dibayar.
+Jalur ini tidak membuat expense kedua untuk pengajuan yang sama.
+
+Untuk pengajuan yang sudah masuk Expenses, centang biaya belum dibayar lalu pilih
+**Ajukan Purchase Request**. Setiap pengajuan yang memiliki quantity menjadi satu
+PR terhubung ke project asal. Expense awal tetap ada dengan status dibatalkan
+sebagai jejak perpindahan jalur; proses ini tidak mencatat pembayaran.
+
+Bagian **History transaksi invoice / project** di detail project menampilkan
+penerimaan pelanggan dan seluruh biaya/pembelian terkait, termasuk item, quantity,
+penerima/supplier, pajak, rekening, dan referensi pembayaran gabungan. Ringkasan
+kas hanya menghitung pembayaran berstatus lunas; pengajuan yang belum dibayar
+ditampilkan terpisah. Nomor invoice penjualan asal tetap dipertahankan.
+
+Pengiriman material project baru muncul setelah aktivitas **Pembelian material
+aktual / Actual material purchase** disimpan pada tab aktivitas RAB, termasuk
+hasil impor Excel. Quantity pengiriman mengikuti catatan pembelian aktual,
+bukan quantity pengajuan dana atau seluruh volume rencana RAB. Setelah itu,
+proses kirim/terima barang dilanjutkan dari menu Pengiriman. Satu catatan
+pembelian menghasilkan satu dokumen yang dapat digabung dengan pengiriman lain.
+
 ### 6.2. Jalankan Seeder Utama (Akun SuperAdmin & Konten Dasar CMS)
 
 ```bash

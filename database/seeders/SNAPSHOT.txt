@@ -1,0 +1,32 @@
+SEEDER DARI DATABASE AKTIF
+
+Snapshot tersedia di database/seeders/data/current-database.json.
+Seeder: Database\Seeders\CurrentDatabaseSeeder.
+
+Memuat data ke database tujuan:
+1. Atur koneksi database tujuan di .env.
+2. Jalankan php artisan config:clear jika konfigurasi sebelumnya di-cache.
+3. Jalankan php artisan migrate.
+4. Jalankan php artisan db:seed --class=CurrentDatabaseSeeder.
+
+Seeder ini dipanggil secara eksplisit. DatabaseSeeder bawaan tetap tersedia
+untuk instalasi tanpa snapshot. Jangan jalankan seeder CMS bawaan setelah
+snapshot jika ingin mempertahankan konten hasil ekspor.
+
+Memperbarui snapshot dari database sumber:
+  php artisan db:export-seeder --force
+
+Ekspor hanya membaca database. Seeder memasukkan data dengan ID aslinya,
+memperbarui data yang memiliki primary/unique key sama, dan tidak menghapus
+baris lain di database tujuan. Gunakan database tujuan kosong yang sudah
+dimigrasi untuk mendapatkan salinan data sesuai snapshot.
+
+Data mencakup tabel bisnis, CMS, pivot, stok, pengguna, dan soft-deleted rows.
+Hash password pengguna dipertahankan agar akun tetap dapat digunakan.
+Remember token dikosongkan. Sesi, token API/reset password, kode 2FA,
+cache, antrean, dan riwayat migrasi tidak diekspor.
+
+File snapshot diabaikan oleh Git karena memuat data internal dan hash password.
+Saat memindahkan aplikasi, salin file snapshot secara terpisah bersama kode.
+File gambar/lampiran tidak tertanam dalam snapshot; salin juga storage/app/public
+dan direktori aset yang dirujuk data, lalu jalankan php artisan storage:link.

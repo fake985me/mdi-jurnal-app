@@ -59,7 +59,7 @@ class DeliveryNoteService
         if (in_array($type, ['sale', 'material'], true) && $source->project_investment_id
             && app(InstallationShipmentService::class)->projectIds()->contains($source->project_investment_id)) {
             abort_unless(app(\App\Http\Controllers\Api\DeliveryRequestController::class)->sourceRows()->contains('id', $key), 422,
-                'Gunakan surat jalan dari request material RAB Instalasi.');
+                'Gunakan surat jalan dari pembelian material aktual RAB Instalasi.');
         }
         if ($type === 'stock') {
             abort_unless($source->transaction_type === 'out' && !in_array($source->reference_type,
@@ -71,7 +71,7 @@ class DeliveryNoteService
         $sale = $type === 'sale' ? $source : ($type === 'rma' ? $source->rma?->sale : null);
         $reference = match ($type) {
             'material' => $source->project->project_code.' / MAT-'.$source->id,
-            'installation' => $source->project->project_code.' / REQ-'.$source->id,
+            'installation' => app(InstallationShipmentService::class)->documentNumber($source),
             'sale' => $source->invoice_number,
             'rma' => $source->shipment_code,
             'lending' => $source->lending_code,

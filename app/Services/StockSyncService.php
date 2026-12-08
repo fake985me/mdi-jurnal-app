@@ -113,7 +113,7 @@ class StockSyncService
      * @param int|null $warehouseId Optional warehouse ID, uses default if not provided
      * @return bool
      */
-    public function addStock($productId, $quantity, $referenceType, $referenceId, $notes = null, $warehouseId = null)
+    public function addStock($productId, $quantity, $referenceType, $referenceId, $notes = null, $warehouseId = null, $userId = null)
     {
         DB::beginTransaction();
         try {
@@ -147,7 +147,7 @@ class StockSyncService
                 'quantity' => $quantity,
                 'reference_type' => $referenceType,
                 'reference_id' => $referenceId,
-                'user_id' => auth()->id(),
+                'user_id' => $userId ?? auth()->id(),
                 'notes' => $notes,
             ]);
             

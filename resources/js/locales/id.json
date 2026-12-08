@@ -385,6 +385,8 @@
         "invoice": "Invoice Non-Barang"
     },
     "salesBilling": {
+        "pendingDownPayment": "DP {percent}% — Belum Dibayar",
+        "balanceAfterDownPayment": "Sisa setelah DP",
         "createInvoice": "Create Invoice", "back": "Kembali ke Sales", "subtitle": "Buat tagihan jasa atau pembayaran lainnya di luar penjualan barang dan produk.",
         "search": "Cari invoice, customer, atau nama sales…",
         "recipient": "Penerima Invoice", "otherRecipient": "Penerima lainnya", "invoiceInformation": "Informasi Invoice",
@@ -2462,6 +2464,7 @@
         "importError": "File tidak sesuai format RAB Excel, terlalu besar (maksimum 60 MB), atau tidak dapat dibaca.",
         "title": "RAB & Progres Instalasi",
         "back": "Kembali ke proyek",
+        "purchaseShipmentHelp": "Dokumen pengiriman material tersedia setelah aktivitas Pembelian material aktual disimpan, sesuai quantity pembeliannya. Pengajuan dana saja belum membuat pengiriman. Proses kirim dan terima barang dilanjutkan melalui menu Pengiriman.",
         "registerHelp": "Register ini mencatat RAB, biaya, dan progres proyek. Gunakan nomor dokumen pembelian, pembayaran, atau pengiriman sebagai referensi. Pencatatan di sini tidak membuat pembayaran atau mengubah stok; pergerakan stok tetap melalui menu Pengiriman.",
         "readOnly": "Register ini hanya dapat dilihat karena peran akun atau status proyek.",
         "tabs": {
@@ -2573,6 +2576,15 @@
         "loadError": "Gagal memuat detail transaksi. Silakan coba lagi."
     },
     "purchasePage": {
+        "destination": "Tujuan pembelian",
+        "destination_asset": "Aset perusahaan",
+        "destination_inventory": "Stok barang dagang",
+        "destination_mixed": "Campuran aset dan stok",
+        "destination_manual": "Barang manual / jasa",
+        "destinationHelp_asset": "Pembelian ini dialokasikan sebagai aset perusahaan. Saat dilunasi, sistem membuat catatan aset dan tidak menambah stok penjualan. Periksa melalui Manajemen Aset.",
+        "destinationHelp_inventory": "Item produk pada pembelian ini menambah stok gudang dan history barang masuk saat pembayaran dilunasi. Pembayaran DP belum menambah stok.",
+        "destinationHelp_mixed": "Pembelian ini memiliki item aset dan stok. Item aset dicatat di Manajemen Aset; hanya item produk barang dagang yang menambah stok saat dilunasi.",
+        "destinationHelp_manual": "Pembelian ini berisi barang manual atau jasa tanpa produk katalog. Nilainya tercatat sebagai biaya pembelian; stok produk katalog tidak berubah.",
         "manualItem": "Barang manual (tanpa simpan ke daftar produk)",
         "itemName": "Nama barang",
         "serviceItem": "Jasa / non-barang",
@@ -2645,7 +2657,33 @@
         "receivedDate": "Tanggal diterima",
         "receivedTime": "Waktu"
     },
+    "projectFinance": {
+        "requestSelected": "Ajukan Purchase Request", "selectionHelp": "Pilih pengajuan proyek belum dibayar yang sudah memiliki quantity.",
+        "requestReview": "Satu PR dibuat untuk setiap pengajuan terpilih. Expense asal dibatalkan sebagai tagihan dan tetap tersimpan di history. Nominal belum dibayar; tidak ada saldo rekening yang dikeluarkan.",
+        "requestsCreated": "{count} Purchase Request dibuat. Lanjutkan proses supplier/PO dari Purchases. Belum ada pembayaran yang dicatat.",
+        "title": "History transaksi invoice / project", "help": "Setiap pembayaran terhubung ke dokumen asal. Ringkasan kas hanya menghitung pembayaran lunas.",
+        "received": "Pembayaran pelanggan diterima", "spent": "Total pengeluaran dibayar", "pending": "Pengajuan / biaya belum dibayar", "net": "Selisih kas masuk dan keluar",
+        "amount": "Nominal termasuk pajak", "sale": "Pembayaran penjualan", "expense": "Biaya / Expenses", "purchase": "Pembelian", "purchase_request": "Purchase Request", "requested": "Diajukan",
+        "route": "Proses pengajuan melalui", "viaExpense": "Expenses — langsung ajukan biaya", "viaPurchase": "Purchase Request — proses pembelian",
+        "routeHelp": "Pilihan berlaku untuk pengajuan baru dan impor Excel pada tab ini. Expenses membuat tagihan belum dibayar. Purchase Request diproses menjadi PO sebelum dibayar; tidak membuat expense kedua.",
+        "openRequests": "Buka daftar Purchase Request", "convert": "Proses menjadi PO / siapkan pembayaran", "convertHelp": "Lengkapi supplier untuk memproses PR. Sistem membuat tagihan belum dibayar; pembayaran dilakukan dari Accounting.", "loadError": "Gagal memuat history keuangan project."
+    },
     "expenses": {
+        "item": "Item / Barang",
+        "quantity": "Quantity",
+        "recipientName": "Nama orang / karyawan penerima",
+        "recipientUnset": "Penerima belum ditentukan",
+        "saveRecipient": "Simpan penerima",
+        "paySelected": "Bayar pilihan sekaligus",
+        "selectedCount": "{count} biaya dipilih",
+        "selectionHelp": "Pilihan tetap tersimpan saat pindah halaman atau filter. Maksimal 100 biaya belum dibayar.",
+        "clearSelection": "Hapus pilihan",
+        "selectPage": "Pilih semua biaya belum dibayar di halaman ini",
+        "selectExpense": "Pilih biaya {number}",
+        "batchHelp": "Periksa biaya terpilih. Seluruhnya dibayar dengan satu rekening sumber, penerima, tanggal, dan referensi pembayaran. Bukti yang diunggah berlaku untuk seluruh biaya terpilih.",
+        "batchSuccess": "{count} biaya dibayar sekaligus senilai {total}. Referensi: {reference}.",
+        "projectFundingHint": "Biaya ini dibuat dari pengajuan dana proyek. Nominal mengikuti pengajuan; pembatalan dilakukan dari proyek asal.",
+        "sourceProject": "Buka pengajuan proyek",
         "title": "Biaya / Expenses",
         "subtitle": "Catat dan pantau biaya operasional serta pembayarannya.",
         "create": "Catat biaya",

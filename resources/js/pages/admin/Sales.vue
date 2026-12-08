@@ -262,7 +262,12 @@
                 </td>
                 <td class="px-4 py-3">
                   <span :class="paymentClass(sale.payment_status)" class="inline-flex rounded-full px-2.5 py-1 text-xs font-semibold whitespace-nowrap">{{ $t(`salesBilling.status.${sale.payment_status || 'open'}`) }}</span>
-                  <p v-if="sale.balance_due > 0" class="mt-1 text-xs text-slate-500">{{ $t('salesBilling.balance') }}: Rp {{ formatInt(sale.balance_due) }}</p>
+                  <p v-if="sale.amount_paid > 0" class="mt-1 text-xs text-green-700">{{ $t('paymentPlan.paid') }}: Rp {{ formatInt(sale.amount_paid) }}</p>
+                  <template v-if="sale.scheduled_down_payment > 0">
+                    <p class="mt-1 text-xs text-amber-700">{{ $t('salesBilling.pendingDownPayment', { percent: sale.down_payment_percentage }) }}: Rp {{ formatInt(sale.scheduled_down_payment) }}</p>
+                    <p class="mt-1 text-xs text-slate-500">{{ $t('salesBilling.balanceAfterDownPayment') }}: Rp {{ formatInt(sale.balance_after_down_payment) }}</p>
+                  </template>
+                  <p v-else-if="sale.balance_due > 0" class="mt-1 text-xs text-slate-500">{{ $t('salesBilling.balance') }}: Rp {{ formatInt(sale.balance_due) }}</p>
                 </td>
                 <td class="px-4 py-3 whitespace-nowrap text-slate-700">{{ formatDate(sale.payment_due_date) }}</td>
                 <td class="px-4 py-3">

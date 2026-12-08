@@ -24,7 +24,7 @@ class ProjectDeliveryStatusService
         }
         $status = $complete === $lines->count() ? 'delivered' : ($hasReceipts ? 'partial' : 'preparing');
         if (!$hasReceipts && Schema::hasTable('delivery_fulfillments')) {
-            $keys = InstallationEntry::where('project_investment_id', $projectId)->where('kind', 'request')
+            $keys = InstallationEntry::where('project_investment_id', $projectId)->whereIn('kind', ['purchase', 'request'])
                 ->whereNull('voided_at')->whereIn('installation_budget_line_id', $lines->pluck('id'))->pluck('id')
                 ->map(fn ($id) => 'installation-'.$id);
             if (DeliveryFulfillment::whereIn('request_key', $keys)->whereIn('status', ['shipped', 'in_transit'])->exists()) $status = 'shipped';

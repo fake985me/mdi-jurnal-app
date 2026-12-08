@@ -10,6 +10,7 @@ class Purchase extends Model
     use HasFactory;
 
     protected $fillable = [
+        'installation_entry_id', 'project_investment_id',
         'po_number',
         'transaction_type',
         'supplier_id',

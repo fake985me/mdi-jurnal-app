@@ -38,12 +38,85 @@ class PaymentBalanceTest extends TestCase
         return [$sale, $payment];
     }
 
+    public function test_accounting_list_shows_purchase_invoice_total_for_full_and_partial_payments(): void
+    {
+        $purchase = Purchase::create(['po_number' => 'PO-TOTAL', 'supplier_name' => 'Supplier',
+            'status' => 'paid', 'transaction_type' => 'purchase', 'total_amount' => 450000000]);
+        $payment = $purchase->payments()->create(['payment_type' => 'full', 'amount' => 450000000,
+            'tax_rate' => 11, 'tax_amount' => 49500000, 'status' => 'paid']);
+
+        $this->getJson('/api/payments?payable_type=purchase')->assertOk()
+            ->assertJsonPath('data.0.invoice_total', 499500000)
+            ->assertJsonPath('data.0.amount', '450000000.00');
+        $this->getJson('/api/payments/'.$payment->id)->assertOk()
+            ->assertJsonPath('invoice_total', 499500000)
+            ->assertJsonPath('amount', '450000000.00');
+
+        $payment->update(['payment_type' => 'dp', 'amount' => 150000000, 'tax_amount' => 16500000]);
+        $this->getJson('/api/payments?payable_type=purchase')->assertOk()
+            ->assertJsonPath('data.0.invoice_total', 499500000)
+            ->assertJsonPath('data.0.amount', '150000000.00');
+        $this->getJson('/api/payments/'.$payment->id)->assertOk()
+            ->assertJsonPath('invoice_total', 499500000)
+            ->assertJsonPath('amount', '150000000.00');
+
+        $payment->update(['tax_rate' => 0, 'tax_amount' => 0]);
+        $this->getJson('/api/payments?payable_type=purchase')->assertOk()
+            ->assertJsonPath('data.0.invoice_total', 450000000);
+    }
+
+    public function test_accounting_list_shows_sale_total_and_handles_missing_parent(): void
+    {
+        [$sale, $payment] = $this->invoice();
+        $sale->update(['grand_total' => 1110, 'total_amount' => 1000]);
+        $this->getJson('/api/payments?payable_type=sale')->assertOk()
+            ->assertJsonPath('data.0.invoice_total', 1110);
+        $this->getJson('/api/payments/'.$payment->id)->assertOk()
+            ->assertJsonPath('invoice_total', 1110);
+
+        $payment->update(['payable_id' => 999999]);
+        $this->getJson('/api/payments?payable_type=sale')->assertOk()
+            ->assertJsonPath('data.0.invoice_total', null);
+    }
+
     private function balance(Sale $sale, float $expected): Payment
     {
         $balances = $sale->payments()->where('status', 'unpaid')->where('payment_type', 'full')->get();
         $this->assertCount(1, $balances);
         $this->assertEquals($expected, (float) $balances[0]->amount);
         return $balances[0];
+    }
+
+    public function test_accounting_collapses_dp_and_scheduled_balance_before_pagination_without_losing_history(): void
+    {
+        [$sale, $dp] = $this->invoice();
+        $this->putJson('/api/payments/'.$dp->id, ['payment_type' => 'dp', 'amount' => 300, 'status' => 'unpaid'])->assertOk();
+        $balance = $this->balance($sale, 700);
+
+        $this->getJson('/api/payments?invoice_view=1&per_page=1')->assertOk()
+            ->assertJsonPath('total', 1)->assertJsonPath('last_page', 1)
+            ->assertJsonPath('data.0.id', $dp->id)
+            ->assertJsonPath('data.0.payment_balance.paid', 0)
+            ->assertJsonPath('data.0.payment_balance.remaining', 1000);
+        $this->getJson('/api/payments')->assertOk()->assertJsonPath('total', 2);
+
+        $this->putJson('/api/payments/'.$dp->id, ['status' => 'paid'])->assertOk();
+        $this->getJson('/api/payments?invoice_view=1&per_page=1')->assertOk()
+            ->assertJsonPath('total', 1)->assertJsonPath('data.0.id', $dp->id)
+            ->assertJsonPath('data.0.payment_balance.paid', 300)
+            ->assertJsonPath('data.0.payment_balance.remaining', 700);
+        $this->getJson('/api/payments?invoice_view=1&status=unpaid')->assertOk()
+            ->assertJsonPath('total', 1)->assertJsonPath('data.0.id', $balance->id);
+        $this->getJson('/api/payments?invoice_view=1&status=paid')->assertOk()
+            ->assertJsonPath('total', 1)->assertJsonPath('data.0.id', $dp->id);
+        $billing = app(\App\Services\SalePaymentStatus::class)->append($sale->fresh());
+        $this->assertEquals(300, $billing->amount_paid);
+        $this->assertEquals(700, $billing->balance_due);
+
+        $this->putJson('/api/payments/'.$dp->id, ['status' => 'cancelled'])->assertOk();
+        $this->getJson('/api/payments?invoice_view=1&status=unpaid')->assertOk()
+            ->assertJsonPath('total', 1)->assertJsonPath('data.0.id', $balance->id)
+            ->assertJsonPath('data.0.payment_balance.remaining', 1000);
     }
 
     public function test_paid_dp_creates_balance_and_adjustments_recalculate_without_marking_invoice_paid(): void

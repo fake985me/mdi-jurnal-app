@@ -129,6 +129,7 @@ class InstallationController extends Controller
         return [
             $prefix.'installation_budget_line_id' => 'required|integer',
             $prefix.'kind' => 'required|in:request,purchase,stock,delivery,installation,testing,expense',
+            $prefix.'funding_route' => 'nullable|in:expense,purchase',
             $prefix.'category' => 'required_if:'.$prefix.'kind,request,expense|nullable|in:material,service',
             $prefix.'entry_date' => 'required|date',
             $prefix.'quantity' => 'required_if:'.$prefix.'kind,purchase,stock,delivery,installation,testing|nullable|numeric|min:0.001|max:1000000|decimal:0,3',
@@ -145,6 +146,14 @@ class InstallationController extends Controller
             throw ValidationException::withMessages([$amountField => 'The amount must be greater than zero.']);
         }
         $data['amount'] = $financial ? $data['amount'] : 0;
+        if ($data['kind'] === 'request') {
+            $data['funding_route'] = $data['funding_route'] ?? 'expense';
+            if ($data['funding_route'] === 'purchase' && ($data['quantity'] ?? 0) <= 0) {
+                throw ValidationException::withMessages(['quantity' => 'Isi quantity untuk purchase request.']);
+            }
+        } else {
+            unset($data['funding_route']);
+        }
         $data['quantity'] = $data['quantity'] ?? 0;
         $data['category'] = in_array($data['kind'], ['purchase', 'stock'], true)
             ? 'material'
@@ -193,6 +202,7 @@ class InstallationController extends Controller
                 }
                 $entry = InstallationEntry::create($attributes);
                 $this->validateQuantities($line);
+                app(\App\Services\ProjectFundingExpenseService::class)->createForRequest($entry);
                 return response()->json($entry, 201);
             }, 3);
         } catch (\Throwable $e) {
@@ -263,7 +273,7 @@ class InstallationController extends Controller
     {
         $rules = [
             'entries' => 'required|array|min:1|max:5000',
-            'entries.*' => 'required|array:installation_budget_line_id,kind,category,entry_date,quantity,amount,reference,notes',
+            'entries.*' => 'required|array:installation_budget_line_id,kind,category,funding_route,entry_date,quantity,amount,reference,notes',
         ] + $this->entryRules('entries.*.');
         $validated = $request->validate($rules);
         $entries = [];
@@ -280,7 +290,8 @@ class InstallationController extends Controller
                 if (!isset($affectedLines[$lineId])) {
                     $affectedLines[$lineId] = InstallationBudgetLine::where('project_investment_id', $id)->findOrFail($lineId);
                 }
-                InstallationEntry::create($entry + ['project_investment_id' => $id, 'user_id' => $request->user()->id]);
+                $record = InstallationEntry::create($entry + ['project_investment_id' => $id, 'user_id' => $request->user()->id]);
+                app(\App\Services\ProjectFundingExpenseService::class)->createForRequest($record);
             }
             foreach ($affectedLines as $line) {
                 $this->validateQuantities($line);
@@ -296,8 +307,13 @@ class InstallationController extends Controller
             $this->project($id, true);
             $entry = InstallationEntry::where('project_investment_id', $id)->findOrFail($entryId);
             abort_if($entry->voided_at, 422, 'This entry has already been voided.');
-            abort_if($entry->kind === 'request' && \App\Models\DeliveryFulfillment::where('request_key', 'installation-'.$entry->id)
-                ->whereIn('status', ['shipped', 'in_transit', 'delivered'])->exists(), 422, 'Request sudah dipakai pengiriman berjalan atau diterima.');
+            abort_if(in_array($entry->kind, ['request', 'purchase'], true) && \App\Models\DeliveryFulfillment::where('request_key', 'installation-'.$entry->id)
+                ->whereIn('status', ['shipped', 'in_transit', 'delivered'])->exists(), 422, 'Aktivitas sudah dipakai pengiriman berjalan atau diterima.');
+            if (in_array($entry->kind, ['request', 'purchase'], true) && Schema::hasTable('delivery_group_members')) {
+                abort_if(\App\Models\DeliveryGroupMember::where('request_key', 'installation-'.$entry->id)->whereNull('released_at')->exists(),
+                    422, 'Lepaskan dokumen dari gabungan pengiriman sebelum membatalkan aktivitas.');
+            }
+            app(\App\Services\ProjectFundingExpenseService::class)->cancelForRequest($entry);
             $entry->update(['voided_at' => now(), 'void_reason' => $data['reason'], 'voided_by' => $request->user()->id]);
             $this->validateQuantities($entry->line);
             return response()->json($entry);

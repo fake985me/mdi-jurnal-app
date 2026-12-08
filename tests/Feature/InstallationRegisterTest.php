@@ -27,6 +27,33 @@ class InstallationRegisterTest extends TestCase
         (require database_path('migrations/2026_11_24_000002_create_installation_register.php'))->up();
         (require database_path('migrations/2026_11_25_000003_link_installation_progress_sources.php'))->up();
         (require database_path('migrations/2026_11_28_000002_add_attachments_to_installation_entries_table.php'))->up();
+        foreach ([
+            '2026_02_12_000005_create_payments_table.php',
+            '2026_04_15_000001_create_bank_accounts_table.php',
+            '2026_04_15_000002_add_bank_account_to_payments.php',
+            '2026_05_07_000002_add_tax_to_payments.php',
+            '2026_10_20_000001_create_expenses_tables.php',
+            '2026_12_02_000001_add_payment_destination_to_expenses.php',
+            '2026_12_07_000001_link_project_funding_requests_to_expenses.php',
+        ] as $migration) {
+            (require database_path('migrations/'.$migration))->up();
+        }
+        Schema::create('delivery_fulfillments', function (Blueprint $table) {
+            $table->id(); $table->string('request_key'); $table->string('status');
+        });
+        foreach ([new \App\Models\Purchase, new \App\Models\PurchaseItem, new \App\Models\Sale, new \App\Models\Warehouse] as $model) {
+            Schema::create($model->getTable(), function (Blueprint $table) use ($model) {
+                $table->id();
+                foreach (array_unique([...$model->getFillable(), ...($model instanceof \App\Models\Sale ? ['deleted_at'] : [])]) as $column) {
+                    if (in_array($column, ['installation_entry_id', 'unit'], true)
+                        || ($model instanceof \App\Models\Purchase && $column === 'project_investment_id')) continue;
+                    if ($column === 'quantity') $table->integer($column)->nullable();
+                    else $table->string($column)->nullable();
+                }
+                $table->timestamps();
+            });
+        }
+        (require database_path('migrations/2026_12_08_000001_link_project_purchase_requests.php'))->up();
         foreach ([new \App\Models\ProjectMaterial, new \App\Models\ProjectInvestmentItem, new \App\Models\Product, new \App\Models\ProjectProgressLog] as $model) {
             Schema::create($model->getTable(), function (Blueprint $table) use ($model) {
                 $table->id();
@@ -39,6 +66,241 @@ class InstallationRegisterTest extends TestCase
     }
 
     private function base(int $id = 1): string { return '/api/project-investments/'.$id.'/installation'; }
+
+    public function test_selected_project_expenses_can_be_routed_to_pr_without_double_counting_or_payment(): void
+    {
+        $this->line();
+        $data = $this->entry('request', ['category' => 'material', 'quantity' => 2.5, 'amount' => 100])->assertCreated()->json();
+        $entry = InstallationEntry::findOrFail($data['id']);
+        $expense = $entry->expense;
+        $this->postJson('/api/expenses/request-purchase', ['expense_ids' => [$expense->id]])->assertOk()
+            ->assertJsonPath('count', 1)->assertJsonPath('purchases.0.project_investment_id', 1);
+        $this->assertSame('cancelled', $expense->fresh()->status);
+        $this->assertSame('cancelled', $expense->payment->fresh()->status);
+        $this->assertSame('purchase', $entry->fresh()->funding_route);
+        $this->assertNull($entry->fresh()->voided_at);
+        $this->assertSame('request', $entry->purchase->transaction_type);
+        $this->assertSame(2.5, $entry->purchase->items->first()->quantity);
+        $this->assertDatabaseCount('payments', 1);
+        $this->getJson('/api/project-investments/1/financial-history')->assertOk()->assertJsonCount(2, 'rows')
+            ->assertJsonPath('summary.spent', 0)->assertJsonPath('summary.pending', 100);
+        $this->postJson('/api/expenses/request-purchase', ['expense_ids' => [$expense->id]])->assertUnprocessable();
+        $this->assertDatabaseCount('purchases', 1);
+    }
+
+    public function test_routing_selected_expenses_to_pr_rolls_back_all_rows_if_one_is_paid_or_quantity_is_missing(): void
+    {
+        $this->line();
+        $a = $this->entry('request', ['category' => 'material', 'quantity' => 2, 'amount' => 100])->assertCreated()->json();
+        $b = $this->entry('request', ['category' => 'service', 'amount' => 50])->assertCreated()->json();
+        $expenseA = InstallationEntry::findOrFail($a['id'])->expense;
+        $expenseB = InstallationEntry::findOrFail($b['id'])->expense;
+        $this->postJson('/api/expenses/request-purchase', ['expense_ids' => [$expenseA->id, $expenseB->id]])->assertUnprocessable();
+        $this->assertSame('unpaid', $expenseA->fresh()->status);
+        $this->assertSame('expense', InstallationEntry::findOrFail($a['id'])->funding_route);
+        $this->assertDatabaseCount('purchases', 0);
+        $expenseB->update(['status' => 'paid']);
+        $this->postJson('/api/expenses/request-purchase', ['expense_ids' => [$expenseA->id, $expenseB->id]])->assertUnprocessable();
+        $this->assertSame('unpaid', $expenseA->fresh()->status);
+        $this->assertDatabaseCount('purchases', 0);
+    }
+
+    public function test_purchase_request_route_preserves_fractional_quantity_and_creates_no_expense_or_payment_until_ordered(): void
+    {
+        $this->line(['unit' => 'Meter']);
+        $entry = $this->entry('request', ['funding_route' => 'purchase', 'category' => 'material',
+            'quantity' => 2.5, 'amount' => 600.25])->assertCreated()->json();
+        $purchase = \App\Models\Purchase::where('installation_entry_id', $entry['id'])->firstOrFail();
+        $this->assertSame('request', $purchase->transaction_type);
+        $this->assertSame(2.5, $purchase->items->first()->quantity);
+        $this->assertSame('Meter', $purchase->items->first()->unit);
+        $this->assertSame('600.25', $purchase->total_amount);
+        $this->assertDatabaseCount('expenses', 0);
+        $this->assertDatabaseCount('payments', 0);
+        $this->artisan('projects:sync-request-expenses')->assertSuccessful();
+        $this->assertDatabaseCount('purchases', 1);
+        $this->postJson('/api/payments', ['payable_type' => 'purchase', 'payable_id' => $purchase->id,
+            'payment_type' => 'full', 'amount' => 600.25, 'status' => 'paid'])->assertUnprocessable();
+        $this->postJson('/api/purchases/'.$purchase->id.'/convert-request', ['supplier_name' => 'Supplier Cable'])
+            ->assertOk()->assertJsonPath('transaction_type', 'order')->assertJsonPath('payments.0.status', 'unpaid');
+        $this->postJson('/api/purchases/'.$purchase->id.'/convert-request', ['supplier_name' => 'Duplicate'])->assertUnprocessable();
+        $this->deleteJson('/api/purchases/'.$purchase->id)->assertUnprocessable();
+        $this->assertDatabaseCount('payments', 1);
+        $payment = $purchase->payments()->firstOrFail();
+        $this->putJson('/api/payments/'.$payment->id, ['status' => 'paid'])->assertOk();
+        $this->getJson('/api/project-investments/1/financial-history')->assertOk()
+            ->assertJsonPath('summary.spent', 600.25)->assertJsonPath('summary.pending', 0)
+            ->assertJsonPath('rows.0.items.0.quantity', 2.5);
+        $this->postJson($this->base().'/entries/'.$entry['id'].'/void', ['reason' => 'Already paid'])->assertUnprocessable();
+    }
+
+    public function test_invoice_history_combines_receipts_expenses_and_purchase_payments_without_double_counting_tax(): void
+    {
+        $this->line();
+        $expenseEntry = $this->entry('request', ['category' => 'service', 'amount' => 200, 'quantity' => 1])->assertCreated()->json();
+        $pr = $this->entry('request', ['funding_route' => 'purchase', 'category' => 'material', 'quantity' => 2, 'amount' => 50])->assertCreated()->json();
+        $this->getJson('/api/project-investments/1/financial-history')->assertOk()->assertJsonCount(2, 'rows')
+            ->assertJsonPath('summary.spent', 0)->assertJsonPath('summary.pending', 250);
+        $expense = \App\Models\Expense::where('installation_entry_id', $expenseEntry['id'])->firstOrFail();
+        $bank = \App\Models\BankAccount::create(['bank_name' => 'Project Bank', 'account_name' => 'Company',
+            'account_number' => 'LEDGER-1', 'currency' => 'IDR', 'initial_balance' => 1000, 'is_active' => true]);
+        $this->postJson('/api/expenses/'.$expense->id.'/pay', ['bank_account_id' => $bank->id,
+            'payment_date' => '2026-12-08', 'method' => 'cash', 'recipient_name' => 'Project Employee'])->assertOk();
+        $purchase = \App\Models\Purchase::where('installation_entry_id', $pr['id'])->firstOrFail();
+        $this->postJson('/api/purchases/'.$purchase->id.'/convert-request', ['supplier_name' => 'Vendor'])->assertOk();
+        $purchase->payments()->first()->update(['payment_type' => 'dp', 'amount' => 25, 'tax_rate' => 11, 'tax_amount' => 2.75, 'status' => 'paid']);
+        app(\App\Services\PaymentBalanceService::class)->reconcile($purchase->payments()->first());
+        $sale = \App\Models\Sale::create(['project_investment_id' => 1, 'invoice_number' => 'INV-PROJECT-HISTORY',
+            'customer_name' => 'Client', 'total_amount' => 900, 'grand_total' => 1000]);
+        $sale->payments()->create(['amount' => 300, 'tax_amount' => 33, 'payment_type' => 'dp', 'status' => 'paid']);
+        $expense->payment->update(['tax_amount' => 20]);
+        $this->getJson('/api/project-investments/1/financial-history')->assertOk()->assertJsonCount(4, 'rows')
+            ->assertJsonPath('invoice_number', 'INV-PROJECT-HISTORY')->assertJsonPath('invoice_total', 1000)
+            ->assertJsonPath('summary.received', 300)->assertJsonPath('summary.spent', 227.75)
+            ->assertJsonPath('summary.pending', 27.75)->assertJsonPath('summary.net', 72.25);
+    }
+
+    public function test_purchase_request_import_is_atomic_and_voiding_keeps_its_document_without_paying_it(): void
+    {
+        $this->line();
+        $row = ['installation_budget_line_id' => 1, 'kind' => 'request', 'funding_route' => 'purchase',
+            'category' => 'material', 'entry_date' => '2026-12-08', 'quantity' => 2, 'amount' => 100];
+        $this->postJson($this->base().'/import-entries', ['entries' => [$row, array_replace($row, ['quantity' => null])]])->assertUnprocessable();
+        $this->assertDatabaseCount('purchases', 0);
+        $this->postJson($this->base().'/import-entries', ['entries' => [$row]])->assertCreated();
+        $entry = InstallationEntry::firstOrFail();
+        $purchase = $entry->purchase;
+        $this->postJson($this->base().'/entries/'.$entry->id.'/void', ['reason' => 'Not needed'])->assertOk();
+        $this->assertSame('cancelled', $purchase->fresh()->status);
+        $this->postJson('/api/purchases/'.$purchase->id.'/convert-request', ['supplier_name' => 'Vendor'])->assertUnprocessable();
+        $this->assertDatabaseCount('expenses', 0);
+        $this->assertDatabaseCount('payments', 0);
+    }
+
+    public function test_funding_request_creates_one_unpaid_expense_and_payment_without_recording_actual_cost(): void
+    {
+        $this->line();
+        $entry = $this->entry('request', ['category' => 'material', 'amount' => 600.25])->assertCreated()->json();
+        $expense = \App\Models\Expense::where('installation_entry_id', $entry['id'])->firstOrFail();
+        $this->assertSame('unpaid', $expense->status);
+        $this->assertSame('600.25', $expense->total_amount);
+        $this->assertSame('unpaid', $expense->payment->status);
+        $this->assertSame('600.25', $expense->payment->amount);
+        $this->assertSame('Pengajuan Material Proyek', $expense->items->first()->category->name);
+        $this->getJson('/api/expenses?search=INSTALL-1')->assertOk()->assertJsonPath('total', 1)
+            ->assertJsonPath('data.0.installation_entry.project_investment_id', 1);
+        $this->getJson($this->base())->assertOk()->assertJsonPath('summary.actual_cost', 0);
+
+        app(\App\Services\ProjectFundingExpenseService::class)->createForRequest(InstallationEntry::findOrFail($entry['id']));
+        $this->artisan('projects:sync-request-expenses')->assertSuccessful();
+        $this->assertDatabaseCount('expenses', 1);
+        $this->assertDatabaseCount('payments', 1);
+        $this->deleteJson('/api/expenses/'.$expense->id)->assertUnprocessable();
+        $this->postJson('/api/expenses/'.$expense->id.'/cancel')->assertUnprocessable();
+        $this->putJson('/api/expenses/'.$expense->id, ['expense_date' => '2026-12-07', 'status' => 'unpaid',
+            'items' => [['expense_category_id' => $expense->items->first()->expense_category_id,
+                'amount' => 999, 'tax_rate' => 0]]])->assertUnprocessable();
+        $this->assertSame('600.25', $expense->fresh()->total_amount);
+
+        $this->postJson($this->base().'/entries/'.$entry['id'].'/void', ['reason' => 'Pengajuan keliru'])->assertOk();
+        $this->assertSame('cancelled', $expense->fresh()->status);
+        $this->assertSame('cancelled', $expense->payment->fresh()->status);
+    }
+
+    public function test_funding_import_and_expenses_roll_back_together_on_invalid_progress(): void
+    {
+        $line = $this->line();
+        $request = ['installation_budget_line_id' => $line['id'], 'kind' => 'request', 'category' => 'service',
+            'entry_date' => '2026-12-07', 'amount' => 50];
+        $this->postJson($this->base().'/import-entries', ['entries' => [$request,
+            ['installation_budget_line_id' => $line['id'], 'kind' => 'installation', 'entry_date' => '2026-12-07', 'quantity' => 11],
+        ]])->assertUnprocessable();
+        $this->assertDatabaseCount('installation_entries', 0);
+        $this->assertDatabaseCount('expenses', 0);
+        $this->assertDatabaseCount('payments', 0);
+
+        $this->postJson($this->base().'/import-entries', ['entries' => [$request, array_replace($request, ['amount' => 75])]])->assertCreated();
+        $this->assertDatabaseCount('expenses', 2);
+        $this->assertEquals(125, \App\Models\Expense::sum('total_amount'));
+        $this->assertEquals(125, \App\Models\Payment::where('status', 'unpaid')->sum('amount'));
+        $this->assertSame('Pengajuan Jasa Proyek', \App\Models\Expense::first()->items->first()->category->name);
+    }
+
+    public function test_funding_expense_is_payable_through_expenses_and_paid_request_cannot_be_voided(): void
+    {
+        $this->line();
+        $entry = $this->entry('request', ['category' => 'service', 'amount' => 200])->assertCreated()->json();
+        $expense = \App\Models\Expense::where('installation_entry_id', $entry['id'])->firstOrFail();
+        $bank = \App\Models\BankAccount::create(['bank_name' => 'Test Bank', 'account_name' => 'Company',
+            'account_number' => 'PROJECT-1', 'initial_balance' => 1000, 'currency' => 'IDR', 'is_active' => true]);
+        $this->assertEquals(1000, $bank->current_balance);
+        $this->postJson('/api/expenses/'.$expense->id.'/pay', ['bank_account_id' => $bank->id,
+            'payment_date' => '2026-12-07', 'method' => 'cash', 'recipient_name' => 'Site Operator'])->assertOk()->assertJsonPath('status', 'paid');
+        $this->assertEquals(800, $bank->fresh()->current_balance);
+        $this->postJson($this->base().'/entries/'.$entry['id'].'/void', ['reason' => 'Sudah dibayar'])->assertUnprocessable();
+        $this->assertNull(InstallationEntry::findOrFail($entry['id'])->voided_at);
+        $this->assertSame('paid', $expense->fresh()->status);
+        $this->assertDatabaseCount('payments', 1);
+    }
+
+    public function test_backfill_creates_expenses_for_existing_active_requests_only_and_is_repeatable(): void
+    {
+        $this->line();
+        $attributes = ['project_investment_id' => 1, 'installation_budget_line_id' => 1,
+            'kind' => 'request', 'category' => 'material', 'entry_date' => '2026-12-07', 'amount' => 100];
+        InstallationEntry::create($attributes);
+        InstallationEntry::create(array_replace($attributes, ['voided_at' => now()]));
+        InstallationEntry::create(array_replace($attributes, ['kind' => 'expense']));
+        $this->artisan('projects:sync-request-expenses')->assertSuccessful();
+        $this->artisan('projects:sync-request-expenses')->assertSuccessful();
+        $this->assertDatabaseCount('expenses', 1);
+        $this->assertDatabaseCount('payments', 1);
+    }
+
+    public function test_project_expense_uses_pic_as_recipient_and_exposes_requested_item_quantity_and_unit(): void
+    {
+        ProjectInvestment::findOrFail(1)->update(['pic_name' => 'Budi Teknisi']);
+        $this->line(['unit' => 'Meter']);
+        $entry = $this->entry('request', ['category' => 'material', 'amount' => 600.25, 'quantity' => 2.5])->assertCreated()->json();
+        $expense = \App\Models\Expense::where('installation_entry_id', $entry['id'])->firstOrFail();
+        $this->getJson('/api/expenses/'.$expense->id)->assertOk()
+            ->assertJsonPath('vendor_name', 'Budi Teknisi')
+            ->assertJsonPath('items.0.description', 'Cable')
+            ->assertJsonPath('installation_entry.quantity', '2.500')
+            ->assertJsonPath('installation_entry.line.unit', 'Meter');
+        $this->getJson('/api/expenses')->assertOk()->assertJsonPath('data.0.vendor_name', 'Budi Teknisi');
+
+        $expense->update(['vendor_name' => 'Installation test']);
+        $this->artisan('projects:sync-request-expenses', ['--refresh-recipients' => true])->assertSuccessful();
+        $this->assertSame('Budi Teknisi', $expense->fresh()->vendor_name);
+        $this->putJson('/api/expenses/'.$expense->id.'/recipient', ['recipient_name' => 'Andi Pelaksana'])->assertOk()
+            ->assertJsonPath('vendor_name', 'Andi Pelaksana')->assertJsonPath('status', 'unpaid');
+        $this->artisan('projects:sync-request-expenses', ['--refresh-recipients' => true])->assertSuccessful();
+        $this->assertSame('Andi Pelaksana', $expense->fresh()->vendor_name);
+        $this->assertSame('600.25', $expense->payment->amount);
+        $this->assertSame('unpaid', $expense->payment->status);
+    }
+
+    public function test_project_without_pic_requires_a_person_before_payment_and_allows_recipient_correction(): void
+    {
+        $this->line();
+        $entry = $this->entry('request', ['category' => 'service', 'amount' => 200])->assertCreated()->json();
+        $expense = \App\Models\Expense::where('installation_entry_id', $entry['id'])->firstOrFail();
+        $this->assertNull($expense->vendor_name);
+        $bank = \App\Models\BankAccount::create(['bank_name' => 'Test Bank', 'account_name' => 'Company',
+            'account_number' => 'RECIPIENT-1', 'initial_balance' => 1000, 'currency' => 'IDR', 'is_active' => true]);
+        $data = ['bank_account_id' => $bank->id, 'payment_date' => '2026-12-07', 'method' => 'cash'];
+        $this->postJson('/api/expenses/'.$expense->id.'/pay', $data)->assertUnprocessable();
+        $this->postJson('/api/expenses/pay-selected', $data + ['expense_ids' => [$expense->id], 'expected_total' => 200])->assertUnprocessable();
+        $this->assertEquals(1000, $bank->fresh()->current_balance);
+        $this->postJson('/api/expenses/pay-selected', $data + ['expense_ids' => [$expense->id], 'expected_total' => 200,
+            'recipient_name' => 'Rina PIC'])->assertOk();
+        $this->assertSame('Rina PIC', $expense->fresh()->vendor_name);
+        $this->assertSame('paid', $expense->fresh()->status);
+        $this->putJson('/api/expenses/'.$expense->id.'/recipient', ['recipient_name' => 'Someone else'])->assertUnprocessable();
+        $this->assertSame('Rina PIC', $expense->fresh()->vendor_name);
+        $this->assertEquals(800, $bank->fresh()->current_balance);
+    }
 
     public function test_funding_and_expense_quantities_are_preserved_without_changing_physical_progress(): void
     {

@@ -97,7 +97,7 @@
               </div>
             </div>
             <div class="space-y-3">
-              <div v-for="(item, index) in form.items" :key="index" class="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end p-3 bg-white rounded-lg shadow-sm">
+              <div v-for="(item, index) in form.items" :key="index" data-testid="purchase-line-item" class="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end p-3 bg-white rounded-lg shadow-sm">
                 <div class="sm:col-span-5">
                   <label class="block text-xs font-medium text-gray-700 mb-1">{{ $t('sales.product') }}</label>
                   <div class="mb-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-gray-600">
@@ -144,9 +144,12 @@
           <!-- Additional Info -->
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label class="flex items-center space-x-2 h-full pt-2 sm:pt-6">
-                <input v-model="form.is_for_asset" type="checkbox" class="w-5 h-5 text-blue-600 rounded border-gray-300" />
-                <span class="text-sm font-medium text-gray-700">{{ $t('ui.purchaseForAssetNotForSale') }}</span>
+              <label class="block text-sm font-medium text-gray-700">
+                {{ $t('purchasePage.destination') }}
+                <select v-model="form.is_for_asset" name="purchase_destination" class="input mt-1">
+                  <option :value="false">{{ $t('purchasePage.destination_inventory') }}</option>
+                  <option :value="true">{{ $t('purchasePage.destination_asset') }}</option>
+                </select>
               </label>
             </div>
             <div class="sm:col-span-2">
@@ -156,7 +159,7 @@
           </div>
 
           <div v-if="['request', 'quotation'].includes(form.transaction_type)" class="bg-blue-50 border border-blue-200 p-3 rounded-lg text-sm text-blue-700">{{ $t('purchasePage.preliminaryNote') }}</div>
-          <div v-else class="bg-blue-50 border border-blue-200 p-3 rounded-lg text-sm text-blue-700">
+          <div v-else-if="!form.is_for_asset" class="bg-blue-50 border border-blue-200 p-3 rounded-lg text-sm text-blue-700">
             <strong>{{ $t('ui.note') }}</strong> {{ $t('ui.purchaseAkanDibuatDenganStatus') }} <strong>{{ $t('labels.unpaid') }}</strong>{{ $t('ui.paymentsAreMadeOnThe') }} <strong>{{ $t('pageTitles.Accounting') }}</strong>{{ $t('ui.stockAkanDitambahkanOtomatisSetelahPembayaranDiConfirm') }}
           </div>
 

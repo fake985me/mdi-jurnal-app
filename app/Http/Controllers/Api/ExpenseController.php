@@ -11,7 +11,9 @@ use Illuminate\Validation\Rule;
 
 class ExpenseController extends Controller
 {
-    private const RELATIONS = ['items.category', 'payment.bankAccount', 'user'];
+    private const RELATIONS = ['items.category', 'payment.bankAccount', 'user',
+        'installationEntry:id,project_investment_id,installation_budget_line_id,quantity',
+        'installationEntry.line:id,name,unit'];
 
     public function index(Request $request)
     {
@@ -52,7 +54,8 @@ class ExpenseController extends Controller
 
     private function paymentRules(): array
     {
-        return ['bank_account_id' => ['required', Rule::exists('bank_accounts', 'id')->where('is_active', true)->where('currency', 'IDR')],
+        return ['recipient_name' => 'nullable|string|max:255',
+            'bank_account_id' => ['required', Rule::exists('bank_accounts', 'id')->where('is_active', true)->where('currency', 'IDR')],
             'payment_date' => 'required|date', 'method' => 'required|in:cash,transfer,debit,credit,other',
             'destination_bank_name' => 'required_if:method,transfer|nullable|string|max:255',
             'destination_account_number' => 'required_if:method,transfer|nullable|string|max:100',
@@ -101,6 +104,7 @@ class ExpenseController extends Controller
             $record = DB::transaction(function () use ($data, $request, $expense, &$paths) {
                 if ($expense) {
                     $expense = Expense::lockForUpdate()->findOrFail($expense->id);
+                    abort_if($expense->installation_entry_id, 422, 'Biaya pengajuan proyek mengikuti nominal sumber. Batalkan pengajuan dari proyek jika perlu diperbaiki.');
                     abort_unless($expense->status === 'unpaid', 422, 'Only unpaid expenses can be edited.');
                 }
                 $items = collect($data['items'])->map(function ($item) {
@@ -141,10 +145,12 @@ class ExpenseController extends Controller
             return DB::transaction(function () use ($data, $expense, $request, &$paths) {
                 $expense = Expense::lockForUpdate()->findOrFail($expense->id);
                 abort_unless($expense->status === 'unpaid', 422, 'Expense is already paid or cancelled.');
+                $recipient = trim($data['recipient_name'] ?? $expense->vendor_name ?? '');
+                abort_if($expense->installation_entry_id && $recipient === '', 422, 'Isi nama orang/karyawan penerima pembayaran.');
                 $paymentData = collect($data)->only(['bank_account_id', 'payment_date', 'method'])->all();
                 $expense->payment()->updateOrCreate([], $paymentData + ['status' => 'paid', 'amount' => $expense->total_amount,
                     'tax_amount' => $expense->tax_amount, 'payment_type' => 'full', 'reference_number' => $expense->expense_number, 'user_id' => auth()->id()]);
-                $expense->update(['status' => 'paid'] + $this->destination($data));
+                $expense->update(['status' => 'paid', 'vendor_name' => $recipient ?: null] + $this->destination($data));
                 $this->saveAttachments($expense, $request, $paths);
                 return response()->json($expense->fresh(self::RELATIONS));
             });
@@ -152,6 +158,90 @@ class ExpenseController extends Controller
             Storage::disk('local')->delete($paths);
             throw $error;
         }
+    }
+
+    public function paySelected(Request $request)
+    {
+        $data = $request->validate([
+            'expense_ids' => 'required|array|min:1|max:100',
+            'expense_ids.*' => 'required|integer|distinct|exists:expenses,id',
+            'expected_total' => 'required|numeric|min:0.01',
+            ...$this->paymentRules(),
+            ...$this->attachmentRules(),
+        ]);
+        $paths = [];
+        try {
+            return DB::transaction(function () use ($data, $request, &$paths) {
+                $expenses = Expense::whereIn('id', $data['expense_ids'])->orderBy('id')->lockForUpdate()->get();
+                abort_if($expenses->count() !== count($data['expense_ids']) || $expenses->contains(fn ($expense) => $expense->status !== 'unpaid'),
+                    422, 'Pilihan biaya berubah atau sudah dibayar/dibatalkan. Muat ulang daftar sebelum membayar.');
+                $totalCents = $expenses->sum(fn ($expense) => (int) round((float) $expense->total_amount * 100));
+                abort_if($totalCents !== (int) round((float) $data['expected_total'] * 100),
+                    422, 'Total biaya berubah. Muat ulang pilihan dan periksa total pembayaran.');
+                foreach ($expenses as $expense) {
+                    abort_if($expense->installation_entry_id && trim($data['recipient_name'] ?? $expense->vendor_name ?? '') === '',
+                        422, 'Isi nama orang/karyawan penerima pembayaran.');
+                    abort_if($expense->payment()->where('status', 'paid')->exists(), 422, 'Salah satu biaya sudah memiliki pembayaran lunas.');
+                    abort_if(count($expense->attachments ?? []) + count($request->file('attachments', [])) > 5,
+                        422, 'Salah satu biaya akan melebihi batas 5 lampiran.');
+                }
+                $reference = 'EXP-PAY-'.now()->format('Ymd').'-'.strtoupper(Str::random(12));
+                // One proof of the combined payment is shared by its allocations.
+                // Paid/cancelled expenses cannot be deleted, preserving this evidence.
+                $files = [];
+                foreach ($request->file('attachments', []) as $file) {
+                    $path = $file->store('expense-payments/'.$reference, 'local');
+                    throw_unless($path, new \RuntimeException('Unable to save payment evidence.'));
+                    $paths[] = $path;
+                    $files[] = ['id' => (string) Str::uuid(), 'path' => $path, 'name' => $file->getClientOriginalName(), 'size' => $file->getSize()];
+                }
+                $paymentData = collect($data)->only(['bank_account_id', 'payment_date', 'method'])->all();
+                foreach ($expenses as $expense) {
+                    $expense->payment()->updateOrCreate([], $paymentData + [
+                        'status' => 'paid', 'amount' => $expense->total_amount, 'tax_amount' => $expense->tax_amount,
+                        'payment_type' => 'full', 'reference_number' => $reference, 'user_id' => $request->user()->id,
+                    ]);
+                    $expense->update(['status' => 'paid', 'vendor_name' => $data['recipient_name'] ?? $expense->vendor_name,
+                        'attachments' => array_merge($expense->attachments ?? [], $files)] + $this->destination($data));
+                }
+
+                return response()->json([
+                    'reference_number' => $reference, 'total_amount' => $totalCents / 100,
+                    'count' => $expenses->count(), 'expense_ids' => $expenses->pluck('id'),
+                ]);
+            });
+        } catch (\Throwable $error) {
+            Storage::disk('local')->delete($paths);
+            throw $error;
+        }
+    }
+
+    public function requestPurchase(Request $request, \App\Services\ProjectFundingExpenseService $service)
+    {
+        $data = $request->validate(['expense_ids' => 'required|array|min:1|max:100',
+            'expense_ids.*' => 'required|integer|distinct|exists:expenses,id']);
+        return DB::transaction(function () use ($data, $service) {
+            $expenses = Expense::whereIn('id', $data['expense_ids'])->orderBy('id')->get();
+            abort_if($expenses->count() !== count($data['expense_ids'])
+                || $expenses->contains(fn ($expense) => ! $expense->installation_entry_id),
+                422, 'Pilih biaya yang berasal dari pengajuan dana proyek.');
+            // Match the source register's lock order, then lock each expense.
+            \App\Models\InstallationEntry::whereIn('id', $expenses->pluck('installation_entry_id'))->orderBy('id')->lockForUpdate()->get();
+            $purchases = $expenses->map(fn ($expense) => $service->routeExpenseToPurchase($expense));
+            return response()->json(['count' => $purchases->count(),
+                'purchases' => $purchases->map->only(['id', 'po_number', 'project_investment_id'])->values()]);
+        });
+    }
+
+    public function updateRecipient(Request $request, Expense $expense)
+    {
+        $data = $request->validate(['recipient_name' => 'required|string|max:255']);
+        return DB::transaction(function () use ($data, $expense) {
+            $expense = Expense::lockForUpdate()->findOrFail($expense->id);
+            abort_unless($expense->status === 'unpaid', 422, 'Penerima hanya dapat diubah untuk biaya belum dibayar.');
+            $expense->update(['vendor_name' => trim($data['recipient_name'])]);
+            return response()->json($expense->fresh(self::RELATIONS));
+        });
     }
 
     public function uploadAttachments(Request $request, Expense $expense)
@@ -175,6 +265,7 @@ class ExpenseController extends Controller
     {
         return DB::transaction(function () use ($expense) {
             $expense = Expense::lockForUpdate()->findOrFail($expense->id);
+            abort_if($expense->installation_entry_id, 422, 'Batalkan pengajuan dana dari proyek asal agar catatan biaya tetap sesuai.');
             $expense->payment()->update(['status' => 'cancelled']);
             $expense->update(['status' => 'cancelled']);
             return response()->json($expense->fresh(self::RELATIONS));
@@ -185,6 +276,7 @@ class ExpenseController extends Controller
     {
         $paths = DB::transaction(function () use ($expense) {
             $expense = Expense::lockForUpdate()->findOrFail($expense->id);
+            abort_if($expense->installation_entry_id, 422, 'Biaya pengajuan proyek tidak dapat dihapus. Batalkan pengajuan dari proyek asal.');
             abort_unless($expense->status === 'unpaid', 422, 'Only unpaid expenses can be deleted.');
             $paths = collect($expense->attachments ?? [])->pluck('path')->all();
             $expense->payment()->delete();

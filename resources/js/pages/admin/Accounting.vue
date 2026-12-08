@@ -105,7 +105,13 @@
             <td class="px-3 py-3 text-sm font-medium text-gray-900 whitespace-nowrap">{{ payment.payable_reference || payment.reference_number || '—' }}</td>
             <td class="px-3 py-3 text-sm text-gray-700 max-w-30 truncate">{{ payment.payable_party || '—' }}</td>
             <td class="px-2 py-3 text-sm text-gray-700 whitespace-nowrap">{{ payment.display_payment_status || $label(payment.payment_type) }}</td>
-            <td class="px-3 py-3 text-sm font-bold text-gray-900 text-right whitespace-nowrap">{{ formatCurrency(payment.amount) }}</td>
+            <td class="px-3 py-3 text-sm text-gray-900 text-right whitespace-nowrap">
+              <p class="font-bold">{{ formatCurrency(payment.amount) }}</p>
+              <template v-if="payment.payable_type_label === 'sale' && payment.payment_balance">
+                <p class="mt-1 text-xs text-green-700">{{ $t('paymentPlan.paid') }}: {{ formatCurrency(payment.payment_balance.paid) }}</p>
+                <p class="mt-1 text-xs text-amber-700">{{ $t('salesBilling.balance') }}: {{ formatCurrency(payment.payment_balance.remaining) }}</p>
+              </template>
+            </td>
             <td class="px-3 py-3 text-sm font-semibold text-gray-900 text-right whitespace-nowrap">{{ payment.invoice_total != null ? formatCurrency(payment.invoice_total) : '—' }}</td>
             <td class="px-2 py-3">
               <div v-if="payment.tax_type" class="text-xs">
@@ -281,29 +287,12 @@ import { Dialog, DialogPanel, DialogTitle, Menu, MenuButton, MenuItem, MenuItems
 
 const payments = ref({ data: [] });
 const accountingRows = computed(() => {
-  const rows = payments.value.data || [];
-  const sales = new Map();
-  for (const row of rows) {
-    if (row.payable_type_label === 'sale' && row.payable_id) {
-      const key = `sale:${row.payable_id}`;
-      if (!sales.has(key)) sales.set(key, []);
-      sales.get(key).push(row);
-    }
-  }
-  const hidden = new Set();
-  const replacements = new Map();
-  for (const [key, group] of sales) {
-    const dp = group.filter(row => row.payment_type === 'dp' && row.status === 'paid').sort((a, b) => a.id - b.id).at(-1);
-    if (!dp) continue;
-    const invoiceBalance = group.find(row => row.payment_type === 'full' && row.status === 'unpaid');
-    if (invoiceBalance) hidden.add(invoiceBalance.id);
-    const total = Number(dp.payable?.grand_total || dp.payable?.total_amount || dp.payment_balance?.total
-      || (Number(invoiceBalance?.amount || 0) + Number(invoiceBalance?.tax_amount || 0)));
-    const paid = group.filter(row => row.status === 'paid').reduce((sum, row) => sum + Number(row.amount || 0) + Number(row.tax_amount || 0), 0);
-    const percent = total > 0 ? Math.round(paid / total * 100) : 0;
-    replacements.set(dp.id, { ...dp, row_key: key, invoice_total: total || null, display_payment_status: `DP ${percent}%`, display_status: invoiceBalance ? 'unpaid' : 'paid' });
-  }
-  return rows.filter(row => !hidden.has(row.id)).map(row => replacements.get(row.id) || row);
+  return (payments.value.data || []).map(row => {
+    if (row.payable_type_label !== 'sale' || row.payment_type !== 'dp' || row.status === 'cancelled') return row;
+    const total = Number(row.payment_balance?.total || 0);
+    const percent = total > 0 ? Math.round(Number(row.amount || 0) / total * 10000) / 100 : 0;
+    return { ...row, display_payment_status: `DP ${percent}%` };
+  });
 });
 const summary = ref({
   total_unpaid: 0, total_paid: 0, total_cancelled: 0,
@@ -406,7 +395,7 @@ const getStatusBadge = (status) => {
 const loadPayments = async (page = 1) => {
   loading.value = true;
   try {
-    const response = await api.get('/payments', { params: { page, per_page: 20, ...filters.value } });
+    const response = await api.get('/payments', { params: { page, per_page: 20, ...filters.value, invoice_view: true } });
     payments.value = response.data;
   } catch (err) {
     console.error('Gagal memuat pembayaran:', err);

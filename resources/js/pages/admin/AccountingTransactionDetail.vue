@@ -31,6 +31,7 @@
         </div>
       </div>
 
+      <ProjectFinancialHistory v-if="transaction.project_investment_id" :project-id="transaction.project_investment_id" />
       <div v-if="hasItems" class="table-wrapper">
         <div class="card-header"><h3 class="text-lg font-semibold">{{ $t(isPurchase ? 'ui.purchaseItems' : 'transactionDetail.items') }}</h3></div>
         <div class="overflow-x-auto">
@@ -60,6 +61,7 @@
         </div>
         <div class="border-t border-gray-200 px-6 py-4 text-right">
           <p class="font-semibold">{{ $t('transactionDetail.documentTotal') }}: {{ currency(transaction.payable?.total_amount) }}</p>
+          <p class="mt-2 font-semibold">{{ $t('ui.invoiceTotal') }}: {{ transaction.invoice_total != null ? currency(transaction.invoice_total) : '—' }}</p>
           <p class="mt-1 text-xs text-gray-500">{{ $t('transactionDetail.totalHelp') }}</p>
         </div>
       </div>
@@ -74,6 +76,7 @@ import { useI18n } from 'vue-i18n';
 import api from '../../services/api';
 import { displayLabel } from '../../utils/displayLabel';
 import { displayDate, uiLocale } from '../../utils/uiText';
+import ProjectFinancialHistory from '../../components/ProjectFinancialHistory.vue';
 
 const route = useRoute();
 const { t } = useI18n();
@@ -97,6 +100,7 @@ const fields = computed(() => {
     { label: 'ui.payType', value: displayLabel(payment.payment_type) },
     { label: 'ui.amount', value: currency(payment.amount) },
     { label: 'sales.tax', value: currency(payment.tax_amount) + (payment.tax_type ? ` (${payment.tax_type.toUpperCase()} ${payment.tax_rate}%)` : '') },
+    { label: 'ui.invoiceTotal', value: payment.invoice_total != null ? currency(payment.invoice_total) : '—' },
     { label: 'ui.method', value: payment.method },
     { label: 'ui.bankAccount', value: [payment.bank_account?.bank_name, payment.bank_account?.account_number].filter(Boolean).join(' ') },
     { label: 'ui.recordedBy', value: payment.user?.name },

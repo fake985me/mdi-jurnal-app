@@ -48,6 +48,10 @@ class PaymentController extends Controller
 
     protected function getPayableLimit($payable)
     {
+        if ($payable instanceof Purchase && $payable->installation_entry_id) {
+            abort_if($payable->status === 'cancelled' || \App\Models\InstallationEntry::whereKey($payable->installation_entry_id)
+                ->whereNotNull('voided_at')->exists(), 422, 'Pengajuan/pembelian proyek sudah dibatalkan.');
+        }
         return app(PaymentBalanceService::class)->total($payable);
     }
 
@@ -228,6 +232,28 @@ class PaymentController extends Controller
     {
         $query = Payment::with(['payable', 'user', 'bankAccount'])->orderBy('created_at', 'desc');
 
+        // Accounting shows the DP together with its balance. Keep both records
+        // in Transactions, and collapse before pagination so pages stay accurate.
+        if ($request->boolean('invoice_view')) {
+            $query->where(function ($query) use ($request) {
+                $query->where('payable_type', '!=', Sale::class)
+                    ->orWhere('payment_type', '!=', 'full')
+                    ->orWhere('status', '!=', 'unpaid')
+                    ->orWhereNotExists(function ($dp) use ($request) {
+                        $dp->selectRaw('1')->from('payments as down_payment')
+                            ->whereColumn('down_payment.payable_type', 'payments.payable_type')
+                            ->whereColumn('down_payment.payable_id', 'payments.payable_id')
+                            ->where('down_payment.payment_type', 'dp')
+                            ->where('down_payment.status', '!=', 'cancelled');
+                        // When filtering unpaid invoices, keep the balance if the
+                        // DP itself is paid and therefore absent from this filter.
+                        if ($request->status === 'unpaid') {
+                            $dp->where('down_payment.status', 'unpaid');
+                        }
+                    });
+            });
+        }
+
         if ($request->filled('payable_type')) {
             $map = $this->payableMap();
             $type = $request->payable_type;
@@ -271,7 +297,7 @@ class PaymentController extends Controller
         $reverseMap = $this->reversePayableMap();
         /** @var \Illuminate\Pagination\LengthAwarePaginator $payments */
         $payments->through(function ($payment) use ($reverseMap) {
-            $payment->setAttribute('payment_balance', app(PaymentBalanceService::class)->context($payment));
+            $this->appendPaymentTotals($payment);
             $payment->setAttribute('payable_type_label', $reverseMap[$payment->payable_type] ?? $payment->payable_type);
             $payment->setAttribute('payable_reference', $payment->payable ? $this->getPayableLabel($payment->payable) : '—');
             $payment->setAttribute('payable_party', $this->getPayableParty($payment->payable));
@@ -279,6 +305,20 @@ class PaymentController extends Controller
         });
 
         return response()->json($payments);
+    }
+
+    protected function appendPaymentTotals(Payment $payment): void
+    {
+        $balance = app(PaymentBalanceService::class)->context($payment);
+        $payment->setAttribute('payment_balance', $balance);
+        $invoiceTotal = $balance['total']
+            ?? ($payment->payable instanceof Expense ? (float) $payment->payable->total_amount : null);
+        // Sale grand totals and expense totals already include tax. Purchase
+        // and contract totals are the base for separately recorded payment tax.
+        if ($invoiceTotal !== null && ($payment->payable instanceof Purchase || $payment->payable instanceof ProjectContract)) {
+            $invoiceTotal = round($invoiceTotal + round($invoiceTotal * (float) $payment->tax_rate / 100, 2), 2);
+        }
+        $payment->setAttribute('invoice_total', $invoiceTotal);
     }
 
     protected function getPayableParty($payable): string
@@ -385,13 +425,17 @@ class PaymentController extends Controller
     public function show(Payment $payment)
     {
         $payment->load(['payable', 'user', 'bankAccount']);
+        $projectId = $payment->payable instanceof Expense
+            ? $payment->payable->installationEntry?->project_investment_id
+            : $payment->payable?->project_investment_id;
+        $payment->setAttribute('project_investment_id', $projectId);
         if ($payment->payable instanceof Purchase || $payment->payable instanceof Sale) {
             $payment->payable->load('items.product');
         }
         $payment->setAttribute('payable_type_label', $this->reversePayableMap()[$payment->payable_type] ?? $payment->payable_type);
         $payment->setAttribute('payable_reference', $payment->payable ? $this->getPayableLabel($payment->payable) : null);
         $payment->setAttribute('payable_party', $this->getPayableParty($payment->payable));
-        $payment->setAttribute('payment_balance', app(PaymentBalanceService::class)->context($payment));
+        $this->appendPaymentTotals($payment);
 
         return response()->json($payment);
     }

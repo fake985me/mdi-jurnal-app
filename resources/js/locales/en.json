@@ -385,6 +385,8 @@
         "invoice": "Non-Product Invoice"
     },
     "salesBilling": {
+        "pendingDownPayment": "DP {percent}% — Unpaid",
+        "balanceAfterDownPayment": "Balance after DP",
         "createInvoice": "Create Invoice", "back": "Back to Sales", "subtitle": "Create invoices for services or other payments outside goods and product sales.",
         "search": "Search invoice, customer, or salesperson…",
         "recipient": "Invoice Recipient", "otherRecipient": "Other recipient", "invoiceInformation": "Invoice Information",
@@ -2462,6 +2464,7 @@
         "importError": "Unsupported RAB Excel format, file exceeds 60 MB, or file could not be read.",
         "title": "Installation Budget & Progress",
         "back": "Back to project",
+        "purchaseShipmentHelp": "Material shipment documents become available after Actual material purchase is saved, using the purchased quantity. A funding request alone does not create a shipment. Continue dispatch and receipt through Deliveries.",
         "registerHelp": "This register tracks the project budget, costs and progress. Reference existing purchase, payment or shipment documents. Entries here do not create payments or change stock; inventory movements remain in Deliveries.",
         "readOnly": "This register is read-only because of your account role or project status.",
         "tabs": {
@@ -2573,6 +2576,15 @@
         "loadError": "Unable to load transaction details. Please try again."
     },
     "purchasePage": {
+        "destination": "Purchase allocation",
+        "destination_asset": "Company assets",
+        "destination_inventory": "Resale inventory",
+        "destination_mixed": "Mixed assets and inventory",
+        "destination_manual": "Manual items / services",
+        "destinationHelp_asset": "This purchase is allocated to company assets. Full payment creates asset records and does not increase resale inventory. Review it in Asset Management.",
+        "destinationHelp_inventory": "Catalog product items increase warehouse stock and incoming stock history on full payment. A down payment does not receive stock.",
+        "destinationHelp_mixed": "This purchase includes assets and inventory. Assets go to Asset Management; only catalog inventory items increase stock on full payment.",
+        "destinationHelp_manual": "This purchase contains manual items or services without catalog products. Its cost is recorded as a purchase; catalog stock is unchanged.",
         "manualItem": "Manual item (without saving to products)",
         "itemName": "Item name",
         "serviceItem": "Service / non-goods",
@@ -2645,7 +2657,33 @@
         "receivedDate": "Date received",
         "receivedTime": "Time"
     },
+    "projectFinance": {
+        "requestSelected": "Request purchase", "selectionHelp": "Select unpaid project funding requests with a quantity.",
+        "requestReview": "One PR will be created per selected request. Source expense bills are cancelled but remain in history. No payment or bank debit is recorded.",
+        "requestsCreated": "Created {count} Purchase Requests. Continue supplier/order processing in Purchases. No payments were recorded.",
+        "title": "Invoice / project transaction history", "help": "Each payment links to its source document. Cash totals include paid payments only.",
+        "received": "Customer payments received", "spent": "Paid outgoing costs", "pending": "Unpaid requests / costs", "net": "Net cash flow",
+        "amount": "Amount including tax", "sale": "Sales payment", "expense": "Expense", "purchase": "Purchase", "purchase_request": "Purchase Request", "requested": "Requested",
+        "route": "Process funding through", "viaExpense": "Expenses — direct expense request", "viaPurchase": "Purchase Request — purchasing process",
+        "routeHelp": "Applies to new requests and Excel imports on this tab. Expenses creates an unpaid bill. Purchase Requests become orders before payment and do not create a second expense.",
+        "openRequests": "Open Purchase Requests", "convert": "Convert to order / prepare payment", "convertHelp": "Provide the supplier to process this request. An unpaid bill will be created; pay it through Accounting.", "loadError": "Unable to load project financial history."
+    },
     "expenses": {
+        "item": "Item / Product",
+        "quantity": "Quantity",
+        "recipientName": "Recipient / employee name",
+        "recipientUnset": "Recipient not assigned",
+        "saveRecipient": "Save recipient",
+        "paySelected": "Pay selected expenses together",
+        "selectedCount": "{count} expenses selected",
+        "selectionHelp": "Selections are kept across pages and filters. Select up to 100 unpaid expenses.",
+        "clearSelection": "Clear selection",
+        "selectPage": "Select all unpaid expenses on this page",
+        "selectExpense": "Select expense {number}",
+        "batchHelp": "Review the selected expenses. They share one source account, recipient, payment date, and payment reference. Uploaded evidence applies to all selected expenses.",
+        "batchSuccess": "Paid {count} expenses together for {total}. Reference: {reference}.",
+        "projectFundingHint": "This expense was created from a project funding request. Its amount follows the request; cancel it from the source project.",
+        "sourceProject": "Open project funding requests",
         "title": "Expenses",
         "subtitle": "Record and track operating expenses and payments.",
         "create": "Record expense",

@@ -23,6 +23,11 @@
       <nav class="flex gap-2 border-b border-gray-200 overflow-x-auto" :aria-label="t('installation.title')">
         <button v-for="tab in ['report', 'budget', 'requests', 'journal']" :key="tab" type="button" :disabled="saving" @click="activeTab = tab" :aria-current="activeTab === tab ? 'page' : undefined" :class="activeTab === tab ? 'border-indigo-600 text-indigo-700' : 'border-transparent text-gray-500'" class="border-b-2 px-5 py-3 whitespace-nowrap font-medium">{{ t(`installation.tabs.${tab}`) }}</button>
       </nav>
+      <div v-if="isRequestsTab && canWrite" class="card p-4 space-y-2">
+        <label class="block text-sm font-medium">{{ t('projectFinance.route') }}<select v-model="requestRoute" name="funding_route" class="input mt-1"><option value="expense">{{ t('projectFinance.viaExpense') }}</option><option value="purchase">{{ t('projectFinance.viaPurchase') }}</option></select></label>
+        <p class="text-xs text-gray-500">{{ t('projectFinance.routeHelp') }}</p>
+        <router-link v-if="requestRoute === 'purchase'" :to="{ name: 'Purchases', query: { type: 'request' } }" class="text-sm text-indigo-600 underline">{{ t('projectFinance.openRequests') }}</router-link>
+      </div>
 
       <div v-if="activeTab === 'report'" class="space-y-5">
         <div class="flex justify-end"><button @click="refreshReport" :disabled="loading || saving" class="btn-secondary">{{ t('ui.update') }}</button></div>
@@ -172,12 +177,13 @@
         </div>
         <form v-if="canWrite && report.lines.length && (isRequestsTab || report.project.status !== 'pending')" @submit.prevent="saveEntry" class="card p-5 space-y-4" data-testid="entry-form">
           <h3 class="font-semibold">{{ t(isRequestsTab ? 'installation.addRequest' : 'installation.addEntry') }}</h3>
+          <p v-if="entryForm.kind === 'purchase' || isRequestsTab" class="rounded-lg bg-blue-50 p-3 text-sm text-blue-800">{{ t('installation.purchaseShipmentHelp') }} <router-link to="/dashboard/deliveries" class="font-semibold underline">{{ t('nav.deliveries') }}</router-link></p>
           <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             <label class="text-sm">{{ t('installation.item') }}<select v-model="entryForm.installation_budget_line_id" name="line_id" required class="input mt-1"><option value="">{{ t('installation.chooseItem') }}</option><option v-for="line in report.lines" :key="line.id" :value="line.id">{{ line.name }} ({{ line.unit }})</option></select></label>
             <label class="text-sm">{{ t('installation.activity') }}<select v-model="entryForm.kind" name="kind" @change="resetEntryValues" class="input mt-1"><option v-for="kind in visibleKinds" :key="kind" :value="kind" :disabled="report.project.status === 'pending' && kind !== 'request'">{{ t(`installation.kinds.${kind}`) }}</option></select></label>
             <label class="text-sm">{{ t('sales.date') }}<input v-model="entryForm.entry_date" name="entry_date" type="date" required class="input mt-1" /></label>
             <label v-if="['request', 'expense'].includes(entryForm.kind)" class="text-sm">{{ t('installation.category') }}<select v-model="entryForm.category" name="category" required class="input mt-1"><option value="material">{{ t('installation.material') }}</option><option value="service">{{ t('installation.service') }}</option></select></label>
-            <label class="text-sm">{{ t('installation.quantityAdded') }}<input v-model.number="entryForm.quantity" name="quantity" type="number" min="0.001" max="1000000" step="0.001" :required="quantityKinds.includes(entryForm.kind)" class="input mt-1" /></label>
+            <label class="text-sm">{{ t('installation.quantityAdded') }}<input v-model.number="entryForm.quantity" name="quantity" type="number" min="0.001" max="1000000" step="0.001" :required="quantityKinds.includes(entryForm.kind) || (entryForm.kind === 'request' && requestRoute === 'purchase')" class="input mt-1" /></label>
             <label v-if="financialKinds.includes(entryForm.kind)" class="text-sm">{{ t(entryForm.kind === 'stock' ? 'installation.stockValue' : 'ui.amount') }}<input v-model.number="entryForm.amount" name="amount" type="number" :min="entryForm.kind === 'stock' ? 0 : 0.01" max="9999999999999.99" step="0.01" required class="input mt-1" /></label>
             <label class="text-sm">{{ t('installation.reference') }}<input v-model="entryForm.reference" name="reference" :required="['purchase', 'stock'].includes(entryForm.kind) && !entryFiles.length" :placeholder="t('installation.referencePlaceholder')" maxlength="255" class="input mt-1" /></label>
             <div class="text-sm sm:col-span-2">
@@ -202,7 +208,7 @@
         <p v-else-if="!report.lines.length" class="card p-6">{{ t('installation.empty') }}</p>
         <div class="table-wrapper"><div class="card-header font-semibold">{{ t(isRequestsTab ? 'installation.requestHistory' : 'installation.history') }}</div><div class="overflow-x-auto">
           <table class="min-w-full text-sm"><thead class="table-header"><tr><th class="p-3 text-left">{{ t('sales.date') }}</th><th class="p-3 text-left">{{ t('installation.item') }}</th><th class="p-3 text-left">{{ t('installation.activity') }}</th><th class="p-3 text-right">{{ t('sales.quantity') }}</th><th class="p-3 text-right">{{ t('ui.amount') }}</th><th class="p-3 text-left">{{ t('installation.reference') }}</th><th class="p-3 text-left">{{ t('ui.recordedBy') }}</th><th class="p-3 text-left">{{ t('sales.actions') }}</th></tr></thead>
-            <tbody class="divide-y bg-white"><tr v-for="entry in visibleEntries" :key="entry.id" :class="entry.voided_at ? 'bg-gray-50 text-gray-400' : ''"><td class="p-3 whitespace-nowrap">{{ displayDate(entry.entry_date) }}</td><td class="p-3">{{ entry.line?.name }}</td><td class="p-3">{{ t(`installation.kinds.${entry.kind}`) }}<p v-if="entry.category" class="text-xs text-gray-500">{{ t(`installation.${entry.category}`) }}</p></td><td class="p-3 text-right">{{ number(entry.quantity) }}</td><td class="p-3 text-right whitespace-nowrap">{{ currency(entry.amount) }}</td><td class="p-3"><p>{{ entry.reference || '-' }}</p><div v-if="entry.files?.length" class="mt-1 flex flex-wrap gap-1.5"><button v-for="file in entry.files" :key="file.id" type="button" @click="openEntryAttachment(entry, file)" class="inline-flex items-center gap-1 rounded bg-indigo-50 px-2 py-0.5 text-xs font-medium text-indigo-700 hover:bg-indigo-100 hover:underline">ðŸ“Ž {{ file.name }}</button></div><label v-if="canWrite && !entry.voided_at && (entry.files?.length || 0) < 5" class="mt-1.5 inline-block cursor-pointer text-xs font-medium text-indigo-600 hover:underline">+ {{ t('installation.attachReceipt') }}<input type="file" multiple accept=".jpg,.jpeg,.png,.pdf" @change="attachFilesToExistingEntry(entry, $event)" :disabled="saving" class="hidden" /></label><p class="mt-1 text-xs whitespace-pre-wrap">{{ entry.notes }}</p></td><td class="p-3">{{ entry.user?.name || '-' }}</td><td class="p-3 min-w-48"><template v-if="entry.voided_at"><p>{{ t('installation.voided') }} Â· {{ entry.voider?.name }}</p><p class="text-xs whitespace-pre-wrap">{{ entry.void_reason }}</p></template><form v-else-if="canWrite" @submit.prevent="voidEntry(entry)" class="flex gap-2"><input v-model="voidReasons[entry.id]" required maxlength="5000" :aria-label="t('installation.voidReason')" :placeholder="t('installation.voidReason')" class="input text-xs" /><button :disabled="saving" class="text-red-600 text-xs">{{ t('installation.void') }}</button></form></td></tr><tr v-if="!visibleEntries.length"><td colspan="8" class="p-8 text-center text-gray-500">{{ t('installation.noEntries') }}</td></tr></tbody>
+            <tbody class="divide-y bg-white"><tr v-for="entry in visibleEntries" :key="entry.id" :class="entry.voided_at ? 'bg-gray-50 text-gray-400' : ''"><td class="p-3 whitespace-nowrap">{{ displayDate(entry.entry_date) }}</td><td class="p-3">{{ entry.line?.name }}</td><td class="p-3">{{ t(`installation.kinds.${entry.kind}`) }}<p v-if="entry.kind === 'request'" class="text-xs text-indigo-700">{{ t(entry.funding_route === 'purchase' ? 'projectFinance.viaPurchase' : 'projectFinance.viaExpense') }}</p><p v-if="entry.category" class="text-xs text-gray-500">{{ t(`installation.${entry.category}`) }}</p></td><td class="p-3 text-right">{{ number(entry.quantity) }}</td><td class="p-3 text-right whitespace-nowrap">{{ currency(entry.amount) }}</td><td class="p-3"><p>{{ entry.reference || '-' }}</p><div v-if="entry.files?.length" class="mt-1 flex flex-wrap gap-1.5"><button v-for="file in entry.files" :key="file.id" type="button" @click="openEntryAttachment(entry, file)" class="inline-flex items-center gap-1 rounded bg-indigo-50 px-2 py-0.5 text-xs font-medium text-indigo-700 hover:bg-indigo-100 hover:underline">ðŸ“Ž {{ file.name }}</button></div><label v-if="canWrite && !entry.voided_at && (entry.files?.length || 0) < 5" class="mt-1.5 inline-block cursor-pointer text-xs font-medium text-indigo-600 hover:underline">+ {{ t('installation.attachReceipt') }}<input type="file" multiple accept=".jpg,.jpeg,.png,.pdf" @change="attachFilesToExistingEntry(entry, $event)" :disabled="saving" class="hidden" /></label><p class="mt-1 text-xs whitespace-pre-wrap">{{ entry.notes }}</p></td><td class="p-3">{{ entry.user?.name || '-' }}</td><td class="p-3 min-w-48"><template v-if="entry.voided_at"><p>{{ t('installation.voided') }} Â· {{ entry.voider?.name }}</p><p class="text-xs whitespace-pre-wrap">{{ entry.void_reason }}</p></template><form v-else-if="canWrite" @submit.prevent="voidEntry(entry)" class="flex gap-2"><input v-model="voidReasons[entry.id]" required maxlength="5000" :aria-label="t('installation.voidReason')" :placeholder="t('installation.voidReason')" class="input text-xs" /><button :disabled="saving" class="text-red-600 text-xs">{{ t('installation.void') }}</button></form></td></tr><tr v-if="!visibleEntries.length"><td colspan="8" class="p-8 text-center text-gray-500">{{ t('installation.noEntries') }}</td></tr></tbody>
           </table>
         </div></div>
       </div>
@@ -220,7 +226,8 @@ import { displayDate, uiLocale } from '../../utils/uiText';
 
 const route = useRoute(), { t } = useI18n(), auth = useAuthStore();
 const report = ref(null), loading = ref(true), saving = ref(false), error = ref(''), success = ref('');
-const activeTab = ref('report'), editingLine = ref(null), voidReasons = ref({});
+const activeTab = ref(route.query.tab === 'requests' ? 'requests' : 'report'), editingLine = ref(null), voidReasons = ref({});
+const requestRoute = ref('expense');
 const weights = ref({ delivery: 30, installation: 50, testing: 20 });
 const weightTotal = computed(() => Object.values(weights.value).reduce((sum, value) => sum + Number(value), 0));
 const weightsDirty = computed(() => report.value && ['delivery', 'installation', 'testing'].some(key => Number(weights.value[key]) !== Number(report.value.weights[key])));
@@ -279,7 +286,9 @@ const isImportedEntryValid = row => {
   if (['purchase', 'stock'].includes(row.kind) && !String(row.reference || '').trim()) return false;
   return true;
 };
-const importEntriesValid = computed(() => visibleImportedEntries.value.length > 0 && visibleImportedEntries.value.every(isImportedEntryValid));
+const importEntriesValid = computed(() => visibleImportedEntries.value.length > 0
+  && visibleImportedEntries.value.every(row => isImportedEntryValid(row)
+    && (row.kind !== 'request' || requestRoute.value !== 'purchase' || Number(row.quantity) > 0)));
 const currency = value => new Intl.NumberFormat(uiLocale(), { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 }).format(Number(value || 0));
 const number = value => new Intl.NumberFormat(uiLocale(), { maximumFractionDigits: 3 }).format(Number(value || 0));
 const base = () => `/project-investments/${route.params.id}/installation`;
@@ -395,6 +404,7 @@ const saveImportedEntries = () => mutate(async () => {
   const entries = visibleImportedEntries.value.map(row => ({
     installation_budget_line_id: Number(row.installation_budget_line_id),
     kind: row.kind,
+    funding_route: row.kind === 'request' ? requestRoute.value : null,
     category: ['request', 'expense'].includes(row.kind) ? row.category : (['purchase', 'stock'].includes(row.kind) ? 'material' : null),
     entry_date: row.entry_date,
     quantity: row.quantity !== '' && row.quantity != null ? Math.round(Number(row.quantity) * 1000) / 1000 : null,
@@ -430,6 +440,7 @@ const removeEntryFile = idx => {
 };
 const saveEntry = () => mutate(async () => {
   const data = { ...entryForm.value };
+  if (data.kind === 'request') data.funding_route = requestRoute.value;
   if (!quantityKinds.includes(data.kind) && (data.quantity === '' || data.quantity == null)) delete data.quantity;
   if (!financialKinds.includes(data.kind)) delete data.amount;
   if (entryFiles.value.length) {

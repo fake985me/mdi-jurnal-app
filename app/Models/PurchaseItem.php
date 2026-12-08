@@ -14,13 +14,14 @@ class PurchaseItem extends Model
         'product_id',
         'description',
         'quantity',
+        'unit',
         'unit_price',
         'subtotal',
         'is_for_asset'
     ];
 
     protected $casts = [
-        'quantity' => 'integer',
+        'quantity' => 'float',
         'unit_price' => 'decimal:2',
         'subtotal' => 'decimal:2',
         'is_for_asset' => 'boolean',
