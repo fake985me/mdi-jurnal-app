@@ -27,6 +27,23 @@ class InstallationRegisterTest extends TestCase
         (require database_path('migrations/2026_11_24_000002_create_installation_register.php'))->up();
         (require database_path('migrations/2026_11_25_000003_link_installation_progress_sources.php'))->up();
         (require database_path('migrations/2026_11_28_000002_add_attachments_to_installation_entries_table.php'))->up();
+        (require database_path('migrations/2026_12_09_000001_link_installation_stock_sources.php'))->up();
+        (require database_path('migrations/2026_12_09_000002_add_installation_shipment_serials.php'))->up();
+        Schema::table('installation_entries', fn (Blueprint $table) => $table->json('serial_packing')->nullable());
+        (require database_path('migrations/2024_01_01_000011_create_warranties_table.php'))->up();
+        (require database_path('migrations/2026_04_08_050611_add_serial_number_to_warranties_table.php'))->up();
+        Schema::table('warranties', fn (Blueprint $table) => $table->softDeletes());
+        (require database_path('migrations/2026_12_10_000001_link_installation_warranties.php'))->up();
+        (require database_path('migrations/2026_12_10_000002_add_pending_warranty_activation.php'))->up();
+        (require database_path('migrations/2026_12_10_000003_add_installation_reductions.php'))->up();
+        (require database_path('migrations/2026_12_10_000004_create_project_material_stocks.php'))->up();
+        (require database_path('migrations/2026_12_11_000001_link_project_material_catalogue.php'))->up();
+        Schema::create('invoices', function (Blueprint $table) {
+            $table->id(); $table->unsignedBigInteger('sale_id'); $table->date('invoice_date')->nullable(); $table->softDeletes();
+        });
+        Schema::create('rmas', function (Blueprint $table) {
+            $table->id(); $table->unsignedBigInteger('warranty_id')->nullable(); $table->softDeletes();
+        });
         foreach ([
             '2026_02_12_000005_create_payments_table.php',
             '2026_04_15_000001_create_bank_accounts_table.php',
@@ -39,7 +56,7 @@ class InstallationRegisterTest extends TestCase
             (require database_path('migrations/'.$migration))->up();
         }
         Schema::create('delivery_fulfillments', function (Blueprint $table) {
-            $table->id(); $table->string('request_key'); $table->string('status');
+            $table->id(); $table->string('request_key'); $table->string('status'); $table->timestamp('shipped_at')->nullable();
         });
         foreach ([new \App\Models\Purchase, new \App\Models\PurchaseItem, new \App\Models\Sale, new \App\Models\Warehouse] as $model) {
             Schema::create($model->getTable(), function (Blueprint $table) use ($model) {
@@ -353,6 +370,316 @@ class InstallationRegisterTest extends TestCase
         $this->postJson('/api/project-investments/1/update-progress', [])->assertOk()->assertJsonPath('installation_progress', 100);
     }
 
+    private function inventoryTables(): void
+    {
+        Schema::create('current_stocks', function (Blueprint $table) {
+            $table->id(); $table->unsignedBigInteger('product_id'); $table->unsignedBigInteger('warehouse_id');
+            $table->integer('quantity'); $table->timestamp('last_updated')->nullable(); $table->timestamps();
+        });
+        Schema::create('stock_transactions', function (Blueprint $table) {
+            $table->id(); $table->unsignedBigInteger('product_id'); $table->unsignedBigInteger('user_id')->nullable();
+            $table->string('transaction_type'); $table->integer('quantity'); $table->string('reference_type');
+            $table->unsignedBigInteger('reference_id'); $table->text('notes')->nullable(); $table->timestamps();
+        });
+    }
+
+    private function stockFixture(): void
+    {
+        $this->inventoryTables();
+        Schema::create('returned_items', function (Blueprint $table) {
+            $table->id(); $table->unsignedBigInteger('product_id'); $table->string('condition'); $table->string('serial_number')->nullable();
+            $table->integer('available_quantity'); $table->integer('quantity'); $table->decimal('book_value')->default(0); $table->timestamps();
+        });
+        DB::table('products')->insert(['id' => 1, 'title' => 'ONT H660GM', 'stock' => 10, 'is_asset' => 0]);
+        DB::table('warehouses')->insert(['id' => 1, 'name' => 'Office', 'is_default' => 1]);
+        DB::table('current_stocks')->insert(['id' => 1, 'product_id' => 1, 'warehouse_id' => 1, 'quantity' => 10]);
+        DB::table('returned_items')->insert(['id' => 1, 'product_id' => 1, 'condition' => 'working', 'serial_number' => 'RMA-001', 'quantity' => 1, 'available_quantity' => 1]);
+        $this->line(['name' => 'ONT H660GM', 'unit' => 'Unit']);
+    }
+
+    public function test_office_stock_can_be_issued_once_and_restored_on_void(): void
+    {
+        $this->stockFixture();
+        $entry = $this->entry('stock', ['quantity' => 3, 'amount' => 300, 'current_stock_id' => 1])->assertCreated()->json();
+        $this->assertEquals(7, DB::table('current_stocks')->value('quantity'));
+        $this->assertEquals(7, DB::table('products')->value('stock'));
+        $this->assertNotNull($entry['stock_issued_at']);
+        $this->getJson($this->base())->assertOk()->assertJsonPath('entries.0.current_stock.product.title', 'ONT H660GM');
+        $this->postJson($this->base().'/entries/'.$entry['id'].'/stock-source', ['current_stock_id' => 1])->assertUnprocessable();
+        $this->assertDatabaseCount('stock_transactions', 1);
+        $this->postJson($this->base().'/entries/'.$entry['id'].'/void', ['reason' => 'Cancelled'])->assertOk();
+        $this->assertEquals(10, DB::table('current_stocks')->value('quantity'));
+        $this->assertEquals(10, DB::table('products')->value('stock'));
+    }
+
+    public function test_rma_source_can_be_assigned_to_existing_office_stock_and_keeps_regular_stock_unchanged(): void
+    {
+        $this->stockFixture();
+        $entry = $this->entry('stock', ['quantity' => 1, 'amount' => 300])->assertCreated()->json();
+        $this->postJson($this->base().'/entries/'.$entry['id'].'/stock-source', ['returned_item_id' => 1])->assertOk()->assertJsonPath('amount', '0.00');
+        $this->assertEquals(0, DB::table('returned_items')->value('available_quantity'));
+        $this->assertEquals(10, DB::table('current_stocks')->value('quantity'));
+        $this->getJson($this->base())->assertOk()->assertJsonPath('entries.0.returned_item.product.title', 'ONT H660GM');
+        $note = app(\App\Services\DeliveryNoteService::class)->data('installation-'.$entry['id']);
+        $this->assertSame('RMA-001', $note['items'][0]['serial']);
+        $this->assertSame('ONT H660GM', $note['items'][0]['product']);
+        $this->postJson($this->base().'/entries/'.$entry['id'].'/void', ['reason' => 'Cancelled'])->assertOk();
+        $this->assertEquals(1, DB::table('returned_items')->value('available_quantity'));
+    }
+
+    public function test_stock_source_rejects_shortages_fractions_and_unusable_rma_without_creating_entries(): void
+    {
+        $this->stockFixture();
+        $this->entry('stock', ['quantity' => 11, 'amount' => 1, 'current_stock_id' => 1])->assertUnprocessable();
+        $this->entry('stock', ['quantity' => 1.5, 'amount' => 1, 'current_stock_id' => 1])->assertUnprocessable();
+        DB::table('returned_items')->update(['condition' => 'defective']);
+        $this->entry('stock', ['quantity' => 1, 'amount' => 0, 'returned_item_id' => 1])->assertUnprocessable();
+        $this->entry('purchase', ['quantity' => 1, 'amount' => 1, 'current_stock_id' => 1])->assertUnprocessable();
+        $this->assertDatabaseCount('installation_entries', 0);
+        $this->assertEquals(10, DB::table('current_stocks')->value('quantity'));
+        $this->getJson($this->base().'/stock-options?source=rma')->assertOk()->assertExactJson([]);
+        $this->getJson($this->base().'/stock-options?source=regular&search=H660')->assertOk()->assertJsonCount(1);
+    }
+
+    public function test_office_stock_appears_in_shipments_and_receipt_does_not_deduct_it_again(): void
+    {
+        $this->stockFixture();
+        $entry = $this->entry('stock', ['quantity' => 3, 'amount' => 300])->assertCreated()->json();
+        $service = app(\App\Services\InstallationShipmentService::class);
+        $this->assertSame('ONT H660GM', $service->rows()->first()['items'][0]['product']);
+        $this->assertStringContainsString('STOCK-', $service->rows()->first()['number']);
+        $dispatch = \Illuminate\Http\Request::create('/', 'POST', ['status' => 'shipped']);
+        try {
+            $service->update($dispatch, InstallationEntry::findOrFail($entry['id']), 'preparing');
+            $this->fail('Unassigned office stock must not be shipped.');
+        } catch (\Symfony\Component\HttpKernel\Exception\HttpException $exception) {
+            $this->assertSame(422, $exception->getStatusCode());
+        }
+        $this->postJson($this->base().'/entries/'.$entry['id'].'/stock-source', ['current_stock_id' => 1])->assertOk();
+        $request = \Illuminate\Http\Request::create('/', 'POST', ['status' => 'delivered']);
+        $request->setUserResolver(fn () => auth()->user());
+        DB::transaction(fn () => $service->update($request, InstallationEntry::findOrFail($entry['id']), 'shipped'));
+        $this->assertEquals(7, DB::table('current_stocks')->value('quantity'));
+        $this->assertDatabaseCount('stock_transactions', 1);
+        $this->assertEquals(3, InstallationEntry::where('kind', 'delivery')->sum('quantity'));
+        DB::table('delivery_fulfillments')->insert(['request_key' => 'installation-'.$entry['id'], 'status' => 'delivered']);
+        $this->postJson($this->base().'/entries/'.$entry['id'].'/void', ['reason' => 'Blocked'])->assertUnprocessable();
+    }
+
+    public function test_project_serials_register_warranties_and_reconcile_corrections_without_duplicates(): void
+    {
+        $this->stockFixture();
+        $entry = $this->entry('stock', ['quantity' => 2, 'amount' => 200, 'current_stock_id' => 1])->assertCreated()->json();
+        $path = '/api/installation-shipments/'.$entry['id'].'/serials';
+        $payload = ['serial_numbers' => [' 00001 ', '00002']];
+        $this->postJson($path, $payload)->assertOk();
+        $this->assertDatabaseCount('warranties', 2);
+        $first = \App\Models\Warranty::where('serial_number', '00001')->firstOrFail();
+        $this->assertEquals($entry['id'], $first->installation_entry_id);
+        $this->assertSame(12, $first->warranty_period_months);
+        $this->assertSame('pending', $first->status);
+        $this->assertNull($first->start_date);
+        $this->assertFalse($first->isActiveOn('2026-12-09'));
+        $this->assertNull($first->sale_id);
+        $this->postJson($path, $payload)->assertOk();
+        $this->artisan('projects:sync-installation-warranties')->assertSuccessful();
+        $this->assertDatabaseCount('warranties', 2);
+        $this->assertSame($first->warranty_code, $first->fresh()->warranty_code);
+        $this->getJson('/api/warranties?search=INSTALL-1')->assertOk()->assertJsonPath('total', 2)
+            ->assertJsonPath('data.0.installation_entry.project.project_code', 'INSTALL-1');
+        $this->deleteJson('/api/warranties/'.$first->id)->assertUnprocessable();
+        $this->putJson('/api/warranties/'.$first->id, ['serial_number' => 'CHANGED', 'status' => 'pending'])->assertUnprocessable();
+        $this->postJson($path, ['serial_numbers' => ['00001', '00003']])->assertOk();
+        $this->assertDatabaseCount('warranties', 3);
+        $this->assertDatabaseHas('warranties', ['serial_number' => '00002', 'status' => 'void']);
+        $this->assertDatabaseHas('warranties', ['serial_number' => '00003', 'status' => 'pending']);
+        $this->postJson($this->base().'/entries/'.$entry['id'].'/void', ['reason' => 'Cancelled'])->assertOk();
+        $this->assertSame(0, \App\Models\Warranty::where('status', '!=', 'void')->count());
+    }
+
+    public function test_project_warranty_activates_manually_and_edited_dates_survive_serial_sync(): void
+    {
+        $this->stockFixture();
+        $entry = $this->entry('stock', ['quantity' => 1, 'amount' => 100, 'current_stock_id' => 1])->assertCreated()->json();
+        $path = '/api/installation-shipments/'.$entry['id'].'/serials';
+        $this->postJson($path, ['serial_numbers' => ['MANUAL-001']])->assertOk();
+        $warranty = \App\Models\Warranty::firstOrFail();
+        $url = '/api/warranties/'.$warranty->id;
+        $this->putJson($url, ['status' => 'active'])->assertUnprocessable()->assertJsonValidationErrors('start_date');
+        $this->assertFalse($warranty->fresh()->isActiveOn(today()));
+        $start = today()->toDateString();
+        $this->putJson($url, ['status' => 'active', 'start_date' => $start])->assertOk()
+            ->assertJsonPath('status', 'active');
+        $this->assertSame(today()->addYearNoOverflow()->toDateString(), $warranty->fresh()->end_date->toDateString());
+        $this->assertTrue($warranty->fresh()->isActiveOn('2020-01-01'));
+        $customEnd = today()->addYears(2)->toDateString();
+        $this->putJson($url, ['end_date' => $customEnd])->assertOk();
+        $this->assertSame($customEnd, $warranty->fresh()->coverageEndDate('2020-01-01')->toDateString());
+        $this->postJson($path, ['serial_numbers' => ['MANUAL-001']])->assertOk();
+        $this->assertSame($customEnd, $warranty->fresh()->end_date->toDateString());
+        $this->assertSame('active', $warranty->fresh()->status);
+        $this->putJson($url, ['end_date' => $start])->assertUnprocessable();
+        $this->putJson($url, ['status' => 'pending'])->assertOk();
+        $this->assertFalse($warranty->fresh()->isActiveOn(today()));
+        $this->putJson($url, ['status' => 'active', 'start_date' => '2028-02-29'])->assertOk();
+        $this->assertSame('2029-02-28', $warranty->fresh()->end_date->toDateString());
+    }
+
+    public function test_bulk_warranty_preview_and_update_support_all_units_and_selected_subset_atomically(): void
+    {
+        $this->stockFixture();
+        $entry = $this->entry('stock', ['quantity' => 3, 'amount' => 300, 'current_stock_id' => 1])->assertCreated()->json();
+        $this->postJson('/api/installation-shipments/'.$entry['id'].'/serials', ['serial_numbers' => ['BULK-1', 'BULK-2', 'BULK-3']])->assertOk();
+        $preview = $this->getJson('/api/warranties/batch-edit?project_id=1')->assertOk()->assertJsonCount(3, 'data');
+        $ids = collect($preview->json('data'))->pluck('id')->all();
+        $this->getJson('/api/warranties/batch-edit')->assertUnprocessable();
+        $this->putJson('/api/warranties/batch-edit', ['ids' => array_slice($ids, 0, 2), 'status' => 'active', 'start_date' => '2026-12-10'])
+            ->assertOk()->assertJsonPath('count', 2);
+        $this->assertSame(2, \App\Models\Warranty::where('status', 'active')->count());
+        $this->assertDatabaseHas('warranties', ['id' => $ids[0], 'end_date' => '2027-12-10 00:00:00', 'serial_number' => 'BULK-1']);
+        $this->assertDatabaseHas('warranties', ['id' => $ids[2], 'status' => 'pending', 'start_date' => null]);
+        $before = \App\Models\Warranty::findOrFail($ids[0])->end_date->toDateString();
+        $this->putJson('/api/warranties/batch-edit', ['ids' => [$ids[0], $ids[2]], 'status' => 'active', 'end_date' => '2028-12-10'])->assertUnprocessable();
+        $this->assertSame($before, \App\Models\Warranty::findOrFail($ids[0])->end_date->toDateString());
+        $this->putJson('/api/warranties/batch-edit', ['ids' => [$ids[0], 99999], 'status' => 'pending'])->assertUnprocessable();
+        $this->assertSame('active', \App\Models\Warranty::findOrFail($ids[0])->status);
+        $this->putJson('/api/warranties/batch-edit', ['ids' => [$ids[0], $ids[0]], 'status' => 'pending'])->assertUnprocessable();
+        \App\Models\Warranty::findOrFail($ids[2])->update(['status' => 'void']);
+        $this->getJson('/api/warranties/batch-edit?project_id=1')->assertOk()->assertJsonCount(2, 'data');
+        $this->putJson('/api/warranties/batch-edit', ['ids' => $ids, 'status' => 'active', 'start_date' => '2026-12-10'])->assertUnprocessable();
+        auth()->user()->update(['role' => 'viewer']);
+        $this->putJson('/api/warranties/batch-edit', ['ids' => [$ids[0]], 'status' => 'pending'])->assertForbidden();
+    }
+
+    public function test_existing_project_serials_backfill_pending_with_one_year_default(): void
+    {
+        $this->stockFixture();
+        DB::table('products')->where('id', 1)->update(['warranty_period_months' => 24]);
+        $saleId = DB::table('sales')->insertGetId(['project_investment_id' => 1, 'sale_date' => '2026-11-01', 'status' => 'pending']);
+        DB::table('invoices')->insert(['sale_id' => $saleId, 'invoice_date' => '2026-11-30']);
+        $entry = $this->entry('stock', ['quantity' => 1, 'amount' => 100, 'current_stock_id' => 1])->assertCreated()->json();
+        InstallationEntry::findOrFail($entry['id'])->update(['serial_numbers' => ['LEGACY-001']]);
+        $this->artisan('projects:sync-installation-warranties')->expectsOutput('1 garansi pengiriman proyek dibuat.')->assertSuccessful();
+        $warranty = \App\Models\Warranty::firstOrFail();
+        $this->assertEquals($saleId, $warranty->sale_id);
+        $this->assertNull($warranty->start_date);
+        $this->assertNull($warranty->end_date);
+        $this->assertSame('pending', $warranty->status);
+        $this->assertSame(12, $warranty->warranty_period_months);
+        $this->artisan('projects:sync-installation-warranties')->expectsOutput('0 garansi pengiriman proyek dibuat.')->assertSuccessful();
+    }
+
+    public function test_project_serial_correction_with_claim_rolls_back_and_default_period_ignores_product_setting(): void
+    {
+        $this->stockFixture();
+        $entry = $this->entry('stock', ['quantity' => 1, 'amount' => 100, 'current_stock_id' => 1])->assertCreated()->json();
+        $path = '/api/installation-shipments/'.$entry['id'].'/serials';
+        DB::table('products')->where('id', 1)->update(['warranty_period_months' => 0]);
+        $this->postJson($path, ['serial_numbers' => ['CLAIM-001']])->assertOk();
+        $this->assertSame(12, \App\Models\Warranty::firstOrFail()->warranty_period_months);
+        DB::table('products')->where('id', 1)->update(['warranty_period_months' => 12]);
+        $this->postJson($path, ['serial_numbers' => ['CLAIM-001']])->assertOk();
+        DB::table('rmas')->insert(['warranty_id' => \App\Models\Warranty::firstOrFail()->id]);
+        $this->postJson($path, ['serial_numbers' => ['CHANGED']])->assertUnprocessable();
+        $this->assertSame(['CLAIM-001'], InstallationEntry::findOrFail($entry['id'])->serial_numbers);
+        $this->assertDatabaseCount('warranties', 1);
+        $this->postJson($this->base().'/entries/'.$entry['id'].'/void', ['reason' => 'Cancelled'])->assertUnprocessable();
+        $this->assertNull(InstallationEntry::findOrFail($entry['id'])->voided_at);
+    }
+
+    public function test_installation_shipment_serials_validate_units_and_print_without_moving_stock(): void
+    {
+        $this->stockFixture();
+        $entry = $this->entry('stock', ['quantity' => 2, 'amount' => 200, 'current_stock_id' => 1])->assertCreated()->json();
+        $path = '/api/installation-shipments/'.$entry['id'];
+        $this->getJson($path)->assertOk()->assertJsonPath('product.id', 1)->assertJsonPath('serials_editable', true);
+        foreach ([['ONE'], ['ONE', 'one'], ['ONE', ' ONE '], ['ONE', ''], ['ONE,TWO', 'THREE']] as $serials) {
+            $this->postJson($path.'/serials', ['serial_numbers' => $serials])->assertUnprocessable();
+        }
+        $this->postJson($path.'/serials', ['serial_numbers' => ['00001', '00002'], 'product_numbers' => ['PN']])->assertUnprocessable();
+        $this->postJson($path.'/serials', ['serial_numbers' => [' 00001 ', '00002'], 'product_numbers' => ['000-PN', null]])->assertOk()
+            ->assertJsonPath('serial_numbers', ['00001', '00002'])->assertJsonPath('product_numbers', ['000-PN', null]);
+        $this->assertEquals(8, DB::table('current_stocks')->value('quantity'));
+        $this->assertDatabaseCount('stock_transactions', 1);
+        $note = app(\App\Services\DeliveryNoteService::class)->data('installation-'.$entry['id']);
+        $this->assertCount(2, $note['items']);
+        $this->assertSame('00001', $note['items'][0]['serial']);
+        $this->assertSame('000-PN', $note['items'][0]['product_number']);
+        DB::table('delivery_fulfillments')->insert(['request_key' => 'installation-'.$entry['id'], 'status' => 'shipped']);
+        $this->getJson($path)->assertOk()->assertJsonPath('serials_editable', false);
+        $this->postJson($path.'/serials', ['serial_numbers' => ['CHANGED', '00002']])->assertUnprocessable();
+    }
+
+    public function test_installation_purchase_requires_registered_product_and_duplicate_serials_are_rejected_across_shipments(): void
+    {
+        $this->stockFixture();
+        $a = $this->entry('purchase', ['quantity' => 1, 'amount' => 100])->assertCreated()->json();
+        $b = $this->entry('purchase', ['quantity' => 1, 'amount' => 100])->assertCreated()->json();
+        $this->postJson('/api/installation-shipments/'.$a['id'].'/serials', ['serial_numbers' => ['AAA']])->assertUnprocessable();
+        $this->postJson('/api/installation-shipments/'.$a['id'].'/serials', ['product_id' => 999, 'serial_numbers' => ['AAA']])->assertUnprocessable();
+        $this->postJson('/api/installation-shipments/'.$a['id'].'/serials', ['product_id' => 1, 'serial_numbers' => ['AAA']])->assertOk();
+        $this->postJson('/api/installation-shipments/'.$b['id'].'/serials', ['product_id' => 1, 'serial_numbers' => ['aaa']])->assertUnprocessable();
+        $this->assertEquals(10, DB::table('current_stocks')->value('quantity'));
+        $this->assertDatabaseCount('stock_transactions', 0);
+        auth()->user()->update(['role' => 'viewer']);
+        $this->postJson('/api/installation-shipments/'.$a['id'].'/serials', ['product_id' => 1, 'serial_numbers' => ['NEW']])->assertForbidden();
+    }
+
+    public function test_installation_rma_serial_must_match_source_and_product_cannot_be_switched(): void
+    {
+        $this->stockFixture();
+        DB::table('products')->insert(['id' => 2, 'title' => 'Other product', 'is_asset' => 0]);
+        $entry = $this->entry('stock', ['quantity' => 1, 'amount' => 0, 'returned_item_id' => 1])->assertCreated()->json();
+        $path = '/api/installation-shipments/'.$entry['id'].'/serials';
+        $this->postJson($path, ['product_id' => 2, 'serial_numbers' => ['RMA-001']])->assertUnprocessable();
+        $this->postJson($path, ['serial_numbers' => ['WRONG']])->assertUnprocessable();
+        $this->postJson($path, ['serial_numbers' => ['RMA-001']])->assertOk()->assertJsonPath('serial_numbers', ['RMA-001']);
+        $this->assertEquals(0, DB::table('returned_items')->value('available_quantity'));
+    }
+
+    public function test_installation_uses_sales_excel_template_and_preserves_partial_import_packing_and_product_numbers(): void
+    {
+        $this->stockFixture();
+        DB::table('products')->where('id', 1)->update(['sku' => 'ONT-TEST']);
+        $entry = $this->entry('stock', ['quantity' => 3, 'amount' => 300, 'current_stock_id' => 1])->assertCreated()->json();
+        $path = '/api/installation-shipments/'.$entry['id'];
+        $this->get($path.'/serial-template?box_sizes[1]=2')->assertOk();
+        $service = app(\App\Services\ProjectShipmentWorkbookService::class);
+        $template = $service->template(\App\Models\Product::find(1), 3, [], [], [], [1 => 2]);
+        $this->assertSame(['sku', 'product_name', 'box_number', 'units_per_box', 'no', 'serial_number', 'product_number'], $template->headings());
+        $this->assertSame([1, 1, 2], array_column($template->array(), 2));
+        $upload = fn ($csv) => $this->post($path.'/import-serials', ['file' => \Illuminate\Http\UploadedFile::fake()->createWithContent('serials.csv', $csv)], ['Accept' => 'application/json']);
+        $header = "sku,product_name,box_number,units_per_box,no,serial_number,product_number\n";
+        $upload($header."ONT-TEST,ONT H660GM,1,2,1,00001,000-PN\nONT-TEST,ONT H660GM,1,2,2,00002,\n")->assertOk()
+            ->assertJsonPath('imported_count', 2)->assertJsonPath('delivery.serial_numbers', ['00001', '00002'])
+            ->assertJsonPath('delivery.product_numbers', ['000-PN', null])->assertJsonPath('delivery.serial_packing.0.units_per_box', 2);
+        $this->assertSame(2, \App\Models\Warranty::where('installation_entry_id', $entry['id'])->count());
+        $note = app(\App\Services\DeliveryNoteService::class)->data('installation-'.$entry['id']);
+        $this->assertCount(3, $note['items']);
+        $this->assertEquals(1, $note['items'][2]['quantity']);
+        $upload($header."ONT-TEST,ONT H660GM,2,2,1,00003,\n")->assertOk()->assertJsonPath('delivery.serial_numbers', ['00001', '00002', '00003']);
+        $this->assertSame(3, \App\Models\Warranty::where('installation_entry_id', $entry['id'])->count());
+        $before = InstallationEntry::find($entry['id'])->toArray();
+        $upload($header."WRONG,Other,1,2,1,BAD,\n")->assertUnprocessable();
+        $upload($header."ONT-TEST,ONT H660GM,1,2,1,00004,\n")->assertUnprocessable();
+        $upload($header."ONT-TEST,ONT H660GM,1,2,1,00001,\nONT-TEST,ONT H660GM,1,2,2,00001,\n")->assertUnprocessable();
+        $this->assertSame($before, InstallationEntry::find($entry['id'])->toArray());
+        $temp = tempnam(sys_get_temp_dir(), 'project-serials-');
+        try {
+            $export = $service->template(\App\Models\Product::find(1), 3, ['00001', '00002', '00003'], ['000-PN', null, null], [], [1 => 1]);
+            file_put_contents($temp, \Maatwebsite\Excel\Facades\Excel::raw($export, \Maatwebsite\Excel\Excel::XLSX));
+            $workbook = \PhpOffice\PhpSpreadsheet\IOFactory::load($temp);
+            $workbook->getActiveSheet()->setCellValueExplicit('G2', '000-XLSX', \PhpOffice\PhpSpreadsheet\Cell\DataType::TYPE_STRING);
+            \PhpOffice\PhpSpreadsheet\IOFactory::createWriter($workbook, 'Xlsx')->save($temp);
+            $this->post($path.'/import-serials', ['file' => \Illuminate\Http\UploadedFile::fake()->createWithContent('serials.xlsx', file_get_contents($temp))], ['Accept' => 'application/json'])
+                ->assertOk()->assertJsonPath('imported_count', 3)->assertJsonPath('delivery.serial_numbers', ['00001', '00002', '00003'])
+                ->assertJsonPath('delivery.product_numbers.0', '000-XLSX')->assertJsonPath('delivery.serial_packing.2.box_number', 3);
+            $workbook->disconnectWorksheets();
+        } finally { unlink($temp); }
+        $this->assertEquals(7, DB::table('current_stocks')->value('quantity'));
+        $this->assertDatabaseCount('stock_transactions', 1);
+    }
+
     private function line(array $extra = [], int $project = 1): array
     {
         return $this->postJson($this->base($project).'/lines', array_replace([
@@ -581,6 +908,233 @@ class InstallationRegisterTest extends TestCase
         $this->assertEquals(6, $report['lines'][0]['installed_quantity']);
         $this->assertEquals(4, $report['lines'][0]['tested_quantity']);
         $this->assertEquals(1, $report['lines'][1]['installed_quantity']);
+    }
+
+    private function reduction(array $data)
+    {
+        return $this->postJson($this->base().'/adjustments', $data + ['request_key' => (string) \Illuminate\Support\Str::uuid(), 'installation_budget_line_id' => 1,
+            'adjustment_date' => '2026-12-10', 'reason' => 'Approved correction', 'quantity' => 1]);
+    }
+
+    public function test_progress_reductions_preserve_originals_and_validate_downstream_dependencies_atomically(): void
+    {
+        $this->line();
+        $purchase = $this->entry('purchase', ['quantity' => 6, 'amount' => 600])->assertCreated()->json('id');
+        $delivery = $this->entry('delivery', ['quantity' => 6])->assertCreated()->json('id');
+        $installed = $this->entry('installation', ['quantity' => 5])->assertCreated()->json('id');
+        $tested = $this->entry('testing', ['quantity' => 4])->assertCreated()->json('id');
+        $this->reduction(['cause' => 'progress_correction', 'source_entry_id' => $installed, 'quantity' => 2])->assertUnprocessable();
+        $this->assertDatabaseCount('installation_adjustments', 0);
+        $this->assertDatabaseCount('installation_entries', 4);
+        $this->reduction(['cause' => 'progress_correction', 'source_entry_id' => $tested, 'quantity' => 2])->assertCreated();
+        $this->reduction(['cause' => 'progress_correction', 'source_entry_id' => $installed, 'quantity' => 2])->assertCreated();
+        $this->reduction(['cause' => 'input_correction', 'source_entry_id' => $delivery, 'quantity' => 2])->assertCreated();
+        $this->getJson($this->base())->assertOk()->assertJsonPath('lines.0.delivered_quantity', 4)
+            ->assertJsonPath('lines.0.installed_quantity', 3)->assertJsonPath('lines.0.tested_quantity', 2)
+            ->assertJsonPath('summary.cash_spent', 600)->assertJsonCount(3, 'adjustments');
+        $this->assertEquals(5, InstallationEntry::findOrFail($installed)->quantity);
+        $this->reduction(['cause' => 'input_correction', 'source_entry_id' => $purchase, 'quantity' => 4])->assertUnprocessable();
+        $this->postJson($this->base().'/entries/'.$tested.'/void', ['reason' => 'Must preserve audit'])->assertUnprocessable();
+    }
+
+    public function test_scope_reduction_is_audited_allows_zero_unused_volume_and_does_not_rewrite_invoice_value(): void
+    {
+        $this->line();
+        ProjectInvestment::findOrFail(1)->update(['po_value' => 5000]);
+        $this->reduction(['cause' => 'scope_reduction', 'quantity' => 3])->assertCreated();
+        $this->assertEquals(7, InstallationBudgetLine::findOrFail(1)->quantity);
+        $this->assertDatabaseHas('installation_adjustments', ['cause' => 'scope_reduction', 'quantity' => 3]);
+        $this->reduction(['cause' => 'scope_reduction', 'quantity' => 7])->assertCreated();
+        $this->getJson($this->base())->assertOk()->assertJsonPath('lines.0.quantity', '0.000')->assertJsonPath('summary.budget', 0);
+        $this->assertEquals(5000, ProjectInvestment::findOrFail(1)->po_value);
+        $this->deleteJson($this->base().'/lines/1')->assertUnprocessable();
+        $this->reduction(['cause' => 'scope_reduction', 'quantity' => 1])->assertUnprocessable();
+        $this->assertDatabaseCount('installation_adjustments', 2);
+        auth()->user()->update(['role' => 'viewer']);
+        $this->reduction(['cause' => 'scope_reduction'])->assertForbidden();
+    }
+
+    public function test_return_restores_office_stock_and_book_value_once_and_keeps_original_shipping_serials(): void
+    {
+        $this->stockFixture();
+        $stock = $this->entry('stock', ['quantity' => 3, 'amount' => 10, 'current_stock_id' => 1])->assertCreated()->json('id');
+        $this->postJson('/api/installation-shipments/'.$stock.'/serials', ['serial_numbers' => ['A', 'B', 'C']])->assertOk();
+        $receipt = $this->entry('delivery', ['quantity' => 3, 'reference' => 'DN-INSTALLATION-'.$stock])->assertCreated()->json('id');
+        $data = ['cause' => 'material_return', 'source_entry_id' => $receipt, 'serial_numbers' => ['A']];
+        $this->reduction($data)->assertCreated();
+        $this->assertEquals(8, DB::table('current_stocks')->value('quantity'));
+        $this->assertSame(['A', 'B', 'C'], InstallationEntry::findOrFail($stock)->serial_numbers);
+        $this->reduction($data)->assertUnprocessable();
+        $this->assertEquals(8, DB::table('current_stocks')->value('quantity'));
+        $this->reduction(array_replace($data, ['serial_numbers' => ['B']]))->assertCreated();
+        $this->reduction(array_replace($data, ['serial_numbers' => ['C']]))->assertCreated();
+        $this->assertEquals(10, DB::table('current_stocks')->value('quantity'));
+        $this->assertDatabaseCount('installation_adjustments', 3);
+        $this->getJson($this->base())->assertOk()->assertJsonPath('lines.0.stock_quantity', 0)
+            ->assertJsonPath('lines.0.delivered_quantity', 0)->assertJsonPath('summary.stock_value', 0);
+        $this->reduction(array_replace($data, ['serial_numbers' => ['C']]))->assertUnprocessable();
+    }
+
+    public function test_purchased_material_return_preserves_cash_cost_and_rma_return_restores_its_original_pool(): void
+    {
+        $this->stockFixture();
+        $purchase = $this->entry('purchase', ['quantity' => 2, 'amount' => 200])->assertCreated()->json('id');
+        $receipt = $this->entry('delivery', ['quantity' => 2, 'reference' => 'DN-INSTALLATION-'.$purchase])->assertCreated()->json('id');
+        $this->reduction(['cause' => 'material_return', 'source_entry_id' => $receipt, 'product_id' => 1, 'warehouse_id' => 1])->assertCreated();
+        $this->assertEquals(11, DB::table('current_stocks')->value('quantity'));
+        $this->getJson($this->base())->assertOk()->assertJsonPath('summary.cash_spent', 200)->assertJsonPath('lines.0.purchased_quantity', 1);
+        $stock = $this->entry('stock', ['quantity' => 1, 'amount' => 0, 'returned_item_id' => 1])->assertCreated()->json('id');
+        $rmaReceipt = $this->entry('delivery', ['quantity' => 1, 'reference' => 'DN-INSTALLATION-'.$stock])->assertCreated()->json('id');
+        $this->reduction(['cause' => 'material_return', 'source_entry_id' => $rmaReceipt, 'serial_numbers' => ['RMA-001']])->assertCreated();
+        $this->assertEquals(1, DB::table('returned_items')->value('available_quantity'));
+        $this->assertEquals(11, DB::table('current_stocks')->value('quantity'));
+    }
+
+    public function test_supplier_returns_support_fractional_material_and_retries_do_not_duplicate_adjustments(): void
+    {
+        $this->line();
+        $purchase = $this->entry('purchase', ['quantity' => 5.5, 'amount' => 550])->assertCreated()->json('id');
+        $receipt = $this->entry('delivery', ['quantity' => 5.5, 'reference' => 'DN-INSTALLATION-'.$purchase])->assertCreated()->json('id');
+        $data = ['request_key' => (string) \Illuminate\Support\Str::uuid(), 'cause' => 'material_return',
+            'source_entry_id' => $receipt, 'return_destination' => 'supplier', 'quantity' => 1.25];
+        $id = $this->reduction($data)->assertCreated()->json('id');
+        $this->reduction($data)->assertOk()->assertJsonPath('id', $id);
+        $this->assertDatabaseCount('installation_adjustments', 1);
+        $this->assertDatabaseCount('installation_entries', 4);
+        $this->reduction(array_replace($data, ['quantity' => 1.5]))->assertUnprocessable();
+        $this->getJson($this->base())->assertOk()->assertJsonPath('lines.0.delivered_quantity', 4.25)
+            ->assertJsonPath('lines.0.purchased_quantity', 4.25)->assertJsonPath('summary.cash_spent', 550);
+        $this->reduction(['cause' => 'scope_reduction', 'quantity' => 7])->assertUnprocessable();
+        $this->assertEquals(10, InstallationBudgetLine::findOrFail(1)->quantity);
+        ProjectInvestment::findOrFail(1)->update(['status' => 'completed']);
+        $this->reduction(['cause' => 'scope_reduction'])->assertUnprocessable();
+        $this->assertDatabaseCount('installation_adjustments', 1);
+    }
+
+    public function test_unregistered_returns_create_project_warehouse_stock_and_retry_without_duplicates(): void
+    {
+        $this->inventoryTables();
+        $this->line(['name' => 'Unregistered cable', 'unit' => 'Meter']);
+        $purchase = $this->entry('purchase', ['quantity' => 5.5, 'amount' => 550])->assertCreated()->json('id');
+        $receipt = $this->entry('delivery', ['quantity' => 5.5, 'reference' => 'DN-INSTALLATION-'.$purchase])->assertCreated()->json('id');
+        $installed = $this->entry('installation', ['quantity' => 5])->assertCreated()->json('id');
+        $data = ['request_key' => (string) \Illuminate\Support\Str::uuid(), 'cause' => 'material_return',
+            'source_entry_id' => $receipt, 'return_destination' => 'office', 'quantity' => 1.25];
+        $this->reduction($data)->assertUnprocessable();
+        $this->assertDatabaseCount('project_material_stocks', 0);
+        $this->assertDatabaseCount('warehouses', 0);
+        $this->assertNull(ProjectInvestment::findOrFail(1)->warehouse_id);
+        $this->reduction(['cause' => 'progress_correction', 'source_entry_id' => $installed, 'quantity' => 1.25])->assertCreated();
+        $response = $this->reduction($data)->assertCreated()->assertJsonPath('details.return_destination', 'project');
+        $stockId = $response->json('details.project_material_stock_id');
+        $stock = \App\Models\ProjectMaterialStock::findOrFail($stockId);
+        $this->assertSame('0.250', $stock->quantity);
+        $this->assertSame('1.000', $stock->converted_quantity);
+        $this->assertSame(1, $stock->catalogue_quantity);
+        $this->assertSame('Unregistered cable', $stock->name);
+        $this->assertSame('Meter', $stock->unit);
+        $this->assertEquals(ProjectInvestment::findOrFail(1)->warehouse_id, $stock->warehouse_id);
+        $this->assertFalse($stock->warehouse->is_default);
+        $this->assertDatabaseCount('products', 1);
+        $this->assertDatabaseCount('current_stocks', 1);
+        $this->reduction($data)->assertOk();
+        $this->assertDatabaseCount('project_material_stocks', 1);
+        $this->assertSame('0.250', $stock->fresh()->quantity);
+        $this->reduction(array_replace($data, ['request_key' => (string) \Illuminate\Support\Str::uuid(), 'quantity' => 0.5]))->assertCreated();
+        $this->assertSame('0.750', $stock->fresh()->quantity);
+        $this->getJson($this->base())->assertOk()->assertJsonPath('project_material_stocks.0.quantity', '0.750')
+            ->assertJsonPath('project_material_stocks.0.catalogue_quantity', 1)
+            ->assertJsonPath('summary.cash_spent', 550)->assertJsonPath('lines.0.delivered_quantity', 3.75);
+        $this->assertSame(1, $stock->warehouse->projectMaterialStocks()->count());
+    }
+
+    public function test_manual_returns_reuse_project_warehouse_and_registered_products_still_use_regular_stock(): void
+    {
+        $this->stockFixture();
+        $warehouse = \App\Models\Warehouse::create(['name' => 'Dedicated project warehouse', 'is_default' => false, 'is_active' => true]);
+        ProjectInvestment::findOrFail(1)->update(['warehouse_id' => $warehouse->id]);
+        $purchase = $this->entry('purchase', ['quantity' => 4, 'amount' => 400])->assertCreated()->json('id');
+        $receipt = $this->entry('delivery', ['quantity' => 4, 'reference' => 'DN-INSTALLATION-'.$purchase])->assertCreated()->json('id');
+        $data = ['cause' => 'material_return', 'source_entry_id' => $receipt, 'warehouse_id' => 1];
+        $this->reduction($data)->assertCreated()->assertJsonPath('details.return_destination', 'project')
+            ->assertJsonPath('details.warehouse_id', $warehouse->id);
+        $this->assertEquals(10, DB::table('current_stocks')->value('quantity'));
+        $this->reduction($data + ['product_id' => 1])->assertCreated()->assertJsonPath('details.return_destination', 'office');
+        $this->assertEquals(11, DB::table('current_stocks')->value('quantity'));
+        $this->assertDatabaseCount('project_material_stocks', 1);
+        $this->assertEquals(0, \App\Models\ProjectMaterialStock::firstOrFail()->quantity);
+        $this->assertEquals(1, \App\Models\ProjectMaterialStock::firstOrFail()->catalogue_quantity);
+        $this->deleteJson('/api/warehouses/'.$warehouse->id)->assertUnprocessable();
+    }
+
+    public function test_material_catalogue_conversion_creates_unique_sku_and_resale_stock_without_restocking_sold_units(): void
+    {
+        $this->stockFixture();
+        $warehouse = \App\Models\Warehouse::create(['name' => 'Project warehouse', 'is_default' => false, 'is_active' => true]);
+        ProjectInvestment::findOrFail(1)->update(['warehouse_id' => $warehouse->id]);
+        $stock = \App\Models\ProjectMaterialStock::create(['project_investment_id' => 1, 'installation_budget_line_id' => 1,
+            'warehouse_id' => $warehouse->id, 'name' => 'CCTV', 'unit' => 'Unit', 'quantity' => 5]);
+        $service = app(\App\Services\ProjectMaterialCatalogueService::class);
+        $converted = $service->convert($stock, auth()->id());
+        $this->assertSame('RET-PRJ-1-000001', $converted->product->sku);
+        $this->assertSame('CCTV', $converted->product->title);
+        $this->assertEquals(140, $converted->product->price);
+        $this->assertSame('0.000', $converted->quantity);
+        $this->assertSame('5.000', $converted->converted_quantity);
+        $this->assertSame(5, $converted->catalogue_quantity);
+        $this->assertEquals(0, $converted->product->stock, 'Stock stays in the project warehouse.');
+        $this->assertDatabaseCount('products', 2);
+        $service->convert($stock, auth()->id());
+        $this->assertDatabaseCount('products', 2);
+        $this->assertDatabaseCount('stock_transactions', 1);
+        app(\App\Services\StockSyncService::class)->deductStock($converted->product_id, 2, 'sale', 123, 'Resale fixture', $warehouse->id);
+        $this->assertSame(3, $service->convert($stock)->catalogue_quantity);
+        $this->artisan('projects:catalogue-returned-materials', ['--project' => 1])->assertSuccessful();
+        $this->assertSame(3, $stock->fresh()->catalogue_quantity);
+        $stock->increment('quantity', 2);
+        $this->assertSame(5, $service->convert($stock)->catalogue_quantity);
+        $this->assertDatabaseCount('products', 2);
+        $this->assertDatabaseCount('stock_transactions', 3);
+    }
+
+    public function test_sales_stock_lists_returned_project_goods_by_warehouse_but_excludes_reserved_project_inventory(): void
+    {
+        $this->stockFixture();
+        Schema::create('product_category', function (Blueprint $table) {
+            $table->id(); $table->unsignedBigInteger('product_id'); $table->unsignedBigInteger('category_id')->nullable(); $table->unsignedBigInteger('sub_category_id')->nullable();
+        });
+        $warehouse = \App\Models\Warehouse::create(['name' => 'Project warehouse', 'is_default' => false, 'is_active' => true]);
+        ProjectInvestment::findOrFail(1)->update(['warehouse_id' => $warehouse->id]);
+        DB::table('current_stocks')->insert(['product_id' => 1, 'warehouse_id' => $warehouse->id, 'quantity' => 9]);
+        $material = \App\Models\ProjectMaterialStock::create(['project_investment_id' => 1, 'installation_budget_line_id' => 1,
+            'warehouse_id' => $warehouse->id, 'name' => 'CCTV', 'unit' => 'Unit', 'quantity' => 5]);
+        $material = app(\App\Services\ProjectMaterialCatalogueService::class)->convert($material, auth()->id());
+        $response = $this->getJson('/api/stock?for_sale=true&per_page=1000')->assertOk();
+        $rows = collect($response->json('data'));
+        $this->assertCount(3, $rows);
+        $this->assertFalse($rows->contains(fn ($row) => $row['product_id'] == 1 && $row['warehouse_id'] == $warehouse->id));
+        $this->assertEquals(5, $rows->first(fn ($row) => $row['product_id'] == $material->product_id && $row['warehouse_id'] == $warehouse->id)['quantity']);
+        $this->assertEquals(0, $rows->first(fn ($row) => $row['product_id'] == $material->product_id && $row['warehouse_id'] == 1)['quantity']);
+    }
+
+    public function test_reimporting_automatic_delivery_explains_duplicate_receipt_and_preserves_existing_data(): void
+    {
+        $this->line(['name' => 'Rack 42U', 'unit' => 'Unit', 'quantity' => 1]);
+        $this->entry('purchase', ['quantity' => 1, 'amount' => 100])->assertCreated();
+        $this->entry('delivery', ['quantity' => 1, 'reference' => 'DN-INSTALLATION-1'])->assertCreated();
+        $row = ['installation_budget_line_id' => 1, 'kind' => 'delivery', 'entry_date' => '2026-12-10',
+            'quantity' => 1, 'reference' => 'SHIP-GRP-TEST'];
+        $response = $this->postJson($this->base().'/import-entries', ['entries' => [$row]])->assertUnprocessable()
+            ->assertJsonValidationErrors('quantity');
+        $message = $response->json('errors.quantity.0');
+        $this->assertStringContainsString('Rack 42U (Unit)', $message);
+        $this->assertStringContainsString('total penerimaan 2 melebihi volume RAB 1', $message);
+        $this->assertStringContainsString('Penerimaan dari pengiriman sudah tercatat otomatis', $message);
+        $this->assertDatabaseCount('installation_entries', 2);
+        $this->postJson($this->base().'/import-entries', ['entries' => [array_replace($row, ['kind' => 'installation'])]])
+            ->assertCreated()->assertJsonPath('count', 1);
+        $this->assertEquals(1, InstallationEntry::where('kind', 'delivery')->sum('quantity'));
+        $this->assertEquals(1, InstallationEntry::where('kind', 'installation')->sum('quantity'));
     }
 
     public function test_entry_supports_jpg_png_pdf_receipt_uploads_and_authenticated_download(): void

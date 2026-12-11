@@ -109,6 +109,7 @@ class DeliveryRequestController extends Controller
             if (in_array($transaction->reference_type, self::ADJUSTMENT_TYPES, true)) {
                 continue;
             }
+            if ($transaction->reference_type === 'installation_stock') continue;
             if ($transaction->reference_type === 'rma_shipment' && $groupedRmaShipmentIds->has($transaction->reference_id)) continue;
             if ($transaction->reference_type === 'sale' && $inactiveSaleIds->has($transaction->reference_id)) {
                 continue;

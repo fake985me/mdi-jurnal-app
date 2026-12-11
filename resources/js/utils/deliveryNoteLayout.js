@@ -27,7 +27,7 @@ export function deliveryNoteLayout(items = []) {
   }
   const serialBoxes = [];
   for (const product of products.values()) {
-    if (!product.hasDatabaseProduct) continue;
+    if (!product.hasDatabaseProduct || !product.units.some(unit => unit.serial !== '')) continue;
     const size = product.unitsPerBox || product.quantity || 1;
     const boxes = new Map();
     // Reserve explicitly packed units before filling remaining slots with missing serials.

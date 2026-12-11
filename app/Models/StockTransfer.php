@@ -10,6 +10,7 @@ class StockTransfer extends Model
     use HasFactory;
 
     protected $fillable = [
+        'product_numbers', 'serial_packing',
         'transfer_code',
         'client_request_reference',
         'from_warehouse_id',
@@ -26,6 +27,7 @@ class StockTransfer extends Model
     ];
 
     protected $casts = [
+        'product_numbers' => 'array', 'serial_packing' => 'array',
         'quantity' => 'integer',
         'serial_numbers' => 'array',
         'transferred_at' => 'datetime',

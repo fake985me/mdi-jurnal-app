@@ -8,7 +8,7 @@
       </div>
       <div v-if="delivery" class="flex flex-wrap items-center gap-3">
         <span :class="getDeliveryBadge(delivery.status)">{{ formatStatus(delivery.status) }}</span>
-        <button v-if="isTransfer || isRma || isLending || delivery.sale_id" @click="printNote" :disabled="printingNote || uploading" class="btn-primary disabled:opacity-50">
+        <button v-if="isInstallation || isTransfer || isRma || isLending || delivery.sale_id" @click="printNote" :disabled="printingNote || uploading" class="btn-primary disabled:opacity-50">
           {{ $t(printingNote ? 'deliveryNote.loading' : 'deliveryNote.print') }}
         </button>
       </div>
@@ -18,11 +18,11 @@
     <template v-else-if="delivery">
       <div class="grid gap-4 md:grid-cols-3">
         <div class="card p-4">
-          <p class="text-xs font-medium uppercase text-gray-500">{{ $t(isTransfer || isLending ? 'ui.transactionDocument' : 'sales.invoice') }}</p>
+          <p class="text-xs font-medium uppercase text-gray-500">{{ $t(isInstallation || isTransfer || isLending ? 'ui.transactionDocument' : 'sales.invoice') }}</p>
           <p class="mt-1 font-semibold text-gray-900">{{ delivery.sale?.invoice_number || '-' }}</p>
         </div>
         <div class="card p-4">
-          <p class="text-xs font-medium uppercase text-gray-500">{{ $t(isTransfer || isLending ? 'ui.recipientDestination' : 'sales.customer') }}</p>
+          <p class="text-xs font-medium uppercase text-gray-500">{{ $t(isInstallation || isTransfer || isLending ? 'ui.recipientDestination' : 'sales.customer') }}</p>
           <p class="mt-1 font-semibold text-gray-900">{{ delivery.sale?.customer_name || '-' }}</p>
         </div>
         <div class="card p-4"><p class="text-xs font-medium uppercase text-gray-500">{{ $t('deliveries.trackingNumber') }}</p><p class="mt-1 font-mono text-sm font-semibold text-gray-900">{{ delivery.tracking_number || '-' }}</p></div>
@@ -32,13 +32,13 @@
         <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div>
             <h3 class="font-semibold text-gray-900">{{ $t('ui.daftarSerialNumber') }}</h3>
-            <p class="mt-1 text-sm text-gray-500">{{ isLending ? $t('lendingSerials.instructions') : isTransfer ? $t('transferSerials.instructions') : isRma ? $t('rmaShipping.instructions') : $t('ui.importSerialNumbersFromExcelToUpdateRecordsAndCreateWarrantiesAutomatically') }}</p>
+            <p class="mt-1 text-sm text-gray-500">{{ isInstallation || isTransfer ? $t('deliveryNote.importInstructions') : isLending ? $t('lendingSerials.instructions') : isRma ? $t('rmaShipping.instructions') : $t('ui.importSerialNumbersFromExcelToUpdateRecordsAndCreateWarrantiesAutomatically') }}</p>
           </div>
-          <div v-if="!isTransfer" class="flex gap-2">
+          <div class="flex gap-2">
             <button @click="downloadTemplate" :disabled="uploading" class="btn-secondary">{{ $t('ui.downloadTemplate') }}</button>
             <label class="btn-primary cursor-pointer">
               {{ uploading ? $t('ui.uploading') : $t('ui.importExcel') }}
-              <input type="file" accept=".xlsx,.xls,.csv" @change="uploadSerialExcel" :disabled="uploading || (isRma && !canEditRma) || (isLending && !canEditLending)" class="hidden" />
+              <input type="file" accept=".xlsx,.xls,.csv" @change="uploadSerialExcel" :disabled="uploading || (isRma && !canEditRma) || (isLending && !canEditLending) || (isInstallation && !canEditInstallation) || (isTransfer && !canEditTransfer)" class="hidden" />
             </label>
           </div>
         </div>
@@ -76,7 +76,12 @@
           <p v-if="!canEditLending" class="text-sm text-amber-700">{{ $t('lendingSerials.locked') }}</p>
           <button v-if="canEditLending" :disabled="uploading" class="btn-primary disabled:opacity-50">{{ $t(uploading ? 'sales.saving' : 'lendingSerials.save') }}</button>
         </form>
-        <div v-if="!isTransfer && !isRma && !isLending" class="mb-5 space-y-3 rounded-lg border border-gray-200 p-4">
+        <div v-if="isInstallation && delivery.product_selectable && canEditInstallation" class="mb-5 space-y-3 rounded-lg border border-gray-200 p-4">
+          <p class="text-sm font-medium">{{ delivery.item_name }}</p>
+          <label class="block text-sm">{{ $t('projectCreate.searchProduct') }}<input v-model="installationSearch" @input="searchInstallationProducts" type="search" class="input mt-1" /></label>
+          <label class="block text-sm">{{ $t('sales.product') }}<select v-model="installationProductId" class="input mt-1"><option value="">{{ $t('projectCreate.selectProduct') }}</option><option v-for="product in installationProducts" :key="product.id" :value="product.id">{{ product.title }}{{ product.sku ? ` — ${product.sku}` : '' }}</option></select></label>
+        </div>
+        <div v-if="!isRma && !isLending" class="mb-5 space-y-3 rounded-lg border border-gray-200 p-4">
           <p class="text-sm font-medium">{{ $t('deliveryNote.packingSettings') }}</p>
           <p class="text-xs text-gray-500">{{ $t('deliveryNote.importInstructions') }}</p>
           <div v-for="product in packingProducts" :key="product.id" class="flex flex-wrap items-center gap-3">
@@ -85,13 +90,6 @@
             <span class="text-xs text-gray-500">{{ $t('deliveryNote.unitsPerBox') }}</span>
           </div>
         </div>
-        <form v-if="isTransfer" @submit.prevent="saveTransferSerials" class="mb-5 space-y-3">
-          <label for="transfer-serials" class="block text-sm font-medium">{{ $t('ui.serialNumber') }}</label>
-          <textarea id="transfer-serials" v-model="serialText" rows="10" :disabled="!canEditTransfer || uploading" :placeholder="$t('ui.oneSerialNumberPerLine')" class="input font-mono"></textarea>
-          <p class="text-sm text-gray-500">{{ $t('transferSerials.count', { count: transferSerials.length, quantity: delivery.quantity }) }}</p>
-          <p v-if="!canEditTransfer" class="text-sm text-amber-700">{{ $t('transferSerials.locked') }}</p>
-          <button v-if="canEditTransfer" :disabled="uploading || transferSerials.length !== delivery.quantity" class="btn-primary disabled:opacity-50">{{ $t(uploading ? 'sales.saving' : 'common.save') }}</button>
-        </form>
         <p v-if="uploadMessage" class="mb-4 rounded-lg p-3 text-sm" :class="uploadError ? 'bg-red-50 text-red-700' : 'bg-green-50 text-green-700'">{{ uploadMessage }}</p>
         <div v-if="uploadErrors.length" class="mb-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
           <p class="font-medium">{{ $t('ui.catatanImport') }}</p>
@@ -122,7 +120,7 @@
 <script setup>
 import { uiText } from '../../utils/uiText';
 
-import { ref, computed, onMounted } from 'vue';
+import { ref, computed, onMounted, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import api from '../../services/api';
 import { printDeliveryNote } from '../../utils/printDeliveryNote';
@@ -131,7 +129,7 @@ import { useAuthStore } from '../../stores/auth';
 const printingNote = ref(false);
 const printNote = async () => {
   printingNote.value = true;
-  try { await printDeliveryNote(isRma || isTransfer || isLending ? String(route.params.id) : `sale-${delivery.value.sale_id}`); }
+  try { await printDeliveryNote(isInstallation || isRma || isInstallation || isTransfer || isLending ? String(route.params.id) : `sale-${delivery.value.sale_id}`); }
   catch (error) { alert(error.message); }
   finally { printingNote.value = false; }
 };
@@ -141,8 +139,19 @@ const router = useRouter();
 const isRma = String(route.params.id).startsWith('rma-');
 const isTransfer = String(route.params.id).startsWith('transfer-');
 const isLending = String(route.params.id).startsWith('lending-');
-const apiPath = isLending ? `/lendings/${String(route.params.id).slice(8)}` : isTransfer ? `/stock-transfers/${String(route.params.id).slice(9)}` : isRma ? `/rma-shipments/${String(route.params.id).slice(4)}` : `/deliveries/${route.params.id}`;
-const normalizeDelivery = (data) => isLending ? {
+const isInstallation = String(route.params.id).startsWith('installation-');
+const projectItems = data => {
+  const items = (data.serial_numbers || []).map((serial, index) => ({id:index, product_id:data.product?.id, product:data.product, quantity:1,
+    serial_number:serial, product_number:data.product_numbers?.[index] ?? null, ...(data.serial_packing?.[index] || {})}));
+  const remaining = Number(data.quantity) - items.length;
+  if (remaining > 0) items.push({id:'pending',product_id:data.product?.id,product:data.product,quantity:remaining});
+  return items;
+};
+const apiPath = isInstallation ? `/installation-shipments/${String(route.params.id).slice(13)}` : isLending ? `/lendings/${String(route.params.id).slice(8)}` : isTransfer ? `/stock-transfers/${String(route.params.id).slice(9)}` : isRma ? `/rma-shipments/${String(route.params.id).slice(4)}` : `/deliveries/${route.params.id}`;
+const normalizeDelivery = (data) => isInstallation ? {
+  ...data,
+  items: projectItems(data),
+} : isLending ? {
   ...data, lending_status: data.status, status: data.shipping_status,
   sale: {invoice_number: data.lending_code, customer_name: data.borrower_name},
   items: data.serial_numbers?.length ? data.serial_numbers.map((serial, index) => ({id: index, product: data.product, quantity: 1,
@@ -151,7 +160,7 @@ const normalizeDelivery = (data) => isLending ? {
   ...data,
   status: ({ pending: 'preparing', completed: 'delivered' })[data.status] || data.status,
   sale: { invoice_number: data.transfer_code, customer_name: data.to_warehouse?.name },
-  items: data.serial_numbers?.length ? data.serial_numbers.map((sn,index)=>({id:index,product:data.product,quantity:1,serial_number:sn})) : [{id:0,product:data.product,quantity:data.quantity}],
+  items: projectItems(data),
 } : isRma ? {
   ...data,
   sale: data.rma?.sale,
@@ -217,6 +226,10 @@ const saveRmaSerials = async () => {
 };
 const boxSizes = ref({});
 const packingProducts = computed(() => {
+  if (isInstallation || isTransfer) {
+    const product = (isInstallation && installationProductId.value ? installationProducts.value.find(product => product.id === Number(installationProductId.value)) : null) || delivery.value?.product;
+    return product ? [{id:product.id, name:product.title, quantity:Number(delivery.value.quantity)}] : [];
+  }
   const products = new Map();
   for (const item of delivery.value?.sale?.items || delivery.value?.items || []) {
     const id = item.product_id;
@@ -241,20 +254,18 @@ const initializeBoxSizes = () => {
     boxSizes.value[product.id] = delivery.value.items?.find(item => item.product_id === product.id && item.units_per_box)?.units_per_box || product.quantity || 1;
   }
 };
-const serialText = ref('');
-const transferSerials = computed(() => serialText.value.split(/[\n,]+/).map(sn => sn.trim()).filter(Boolean));
-const canEditTransfer = computed(() => delivery.value?.status === 'preparing' || (delivery.value?.status === 'in_transit' && !delivery.value?.serial_numbers?.length));
-const saveTransferSerials = async () => {
-  uploading.value = true; uploadMessage.value = ''; uploadError.value = false;
+
+const installationProductId = ref(''), installationSearch = ref(''), installationProducts = ref([]);
+const canEditInstallation = computed(() => delivery.value?.serials_editable && ['superadmin', 'admin', 'sales', 'staff'].includes(auth.user?.role));
+const canEditTransfer = computed(() => ['superadmin', 'admin', 'sales', 'staff'].includes(auth.user?.role) &&
+  (delivery.value?.status === 'preparing' || (delivery.value?.status === 'in_transit' && !delivery.value?.serial_numbers?.length)));
+let installationSearchRequest = 0;
+const searchInstallationProducts = async () => {
+  const id = ++installationSearchRequest;
   try {
-    const response = await api.post(`${apiPath}/serials`, { serial_numbers: transferSerials.value });
-    delivery.value = normalizeDelivery(response.data);
-    serialText.value = (response.data.serial_numbers || []).join('\n');
-    uploadMessage.value = uiText('transferSerials.saved');
-  } catch (err) {
-    uploadError.value = true;
-    uploadMessage.value = Object.values(err.response?.data?.errors || {}).flat()[0] || err.response?.data?.message || uiText('transferSerials.failed');
-  } finally { uploading.value = false; }
+    const response = await api.get('/products', {params: {search: installationSearch.value, per_page:100}});
+    if (id === installationSearchRequest) installationProducts.value = [...new Map([...(response.data.data || []).filter(product => !product.is_asset), ...(delivery.value?.product ? [delivery.value.product] : [])].map(product => [product.id, product])).values()];
+  } catch { uploadError.value = true; uploadMessage.value = uiText('projectCreate.loadError'); }
 };
 const loading = ref(true);
 const uploading = ref(false);
@@ -272,7 +283,12 @@ const loadDelivery = async () => {
   try {
     const response = await api.get(apiPath);
     delivery.value = normalizeDelivery(response.data);
-    if (isTransfer) serialText.value = (response.data.serial_numbers || []).join('\n');
+
+    if (isInstallation) {
+      installationProductId.value = response.data.product?.id || '';
+      productNumberText.value = (response.data.product_numbers || []).map(number => number ?? '').join('\n');
+      if (response.data.product_selectable) await searchInstallationProducts();
+    }
     initializeLendingSerials();
     initializeBoxSizes();
     initializeRmaSerials();
@@ -288,7 +304,8 @@ const downloadTemplate = async () => {
     if (!isRma && !isLending && Object.values(boxSizes.value).some(size => !Number.isInteger(size) || size < 1 || size > 100000)) {
       throw new Error(uiText('deliveryNote.invalidBoxSize'));
     }
-    const response = await api.get(`${apiPath}/serial-template`, { responseType: 'blob', params: isRma || isLending ? {} : { box_sizes: boxSizes.value } });
+    const response = await api.get(`${apiPath}/serial-template`, { responseType: 'blob', params: isRma || isLending ? {} : { box_sizes: boxSizes.value,
+      ...(isInstallation && installationProductId.value ? {product_id:installationProductId.value} : {}) } });
     const url = window.URL.createObjectURL(new Blob([response.data]));
     const link = document.createElement('a');
     link.href = url;
@@ -313,6 +330,7 @@ const uploadSerialExcel = async (event) => {
   uploadErrors.value = [];
   const formData = new FormData();
   formData.append('file', file);
+  if (isInstallation && installationProductId.value) formData.append('product_id', installationProductId.value);
 
   try {
     const response = await api.post(`${apiPath}/import-serials`, formData, {
@@ -333,5 +351,6 @@ const uploadSerialExcel = async (event) => {
   }
 };
 
+watch(packingProducts, initializeBoxSizes);
 onMounted(loadDelivery);
 </script>

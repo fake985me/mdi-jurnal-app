@@ -8,7 +8,7 @@
       </button>
       <div>
         <h2 class="text-2xl font-bold bg-gradient-to-r from-purple-600 to-pink-600 bg-clip-text text-transparent">
-          {{ isEditing ? $t('pageTitles.WarrantyEdit') : $t('ui.addNewWarranty') }}
+          {{ isBatch ? $t('ui.editWarrantiesTogether') : (isEditing ? $t('pageTitles.WarrantyEdit') : $t('ui.addNewWarranty')) }}
         </h2>
         <p class="text-sm text-gray-600 mt-1">{{ isEditing ? $t('ui.updateWarrantyDetails') : $t('ui.registerProductWarranties') }}</p>
       </div>
@@ -16,7 +16,25 @@
 
     <!-- Form Card -->
     <div class="card p-6">
-      <form @submit.prevent="saveWarranty" class="space-y-6">
+      <p v-if="loading" role="status">{{ $t('ui.memuatWarranty') }}</p>
+      <p v-else-if="loadFailed" role="alert" class="text-red-600">{{ error }}</p>
+      <form v-else @submit.prevent="saveWarranty" class="space-y-6">
+
+        <div v-if="isBatch" class="space-y-3">
+          <p class="font-semibold">{{ $t('ui.selectedWarrantyCount', { count: selectedWarrantyIds.length, total: batchRows.length }) }}</p>
+          <div class="max-h-80 overflow-auto rounded-lg border">
+            <table class="min-w-full text-sm">
+              <thead class="bg-gray-50"><tr>
+                <th class="p-3"><input type="checkbox" :aria-label="$t('ui.selectAllWarranties')" :checked="batchRows.length > 0 && selectedWarrantyIds.length === batchRows.length" :indeterminate="selectedWarrantyIds.length > 0 && selectedWarrantyIds.length < batchRows.length" :disabled="saving" @change="selectedWarrantyIds = $event.target.checked ? batchRows.map(row => row.id) : []" /></th>
+                <th class="p-3 text-left">{{ $t('sales.product') }}</th><th class="p-3 text-left">{{ $t('ui.serialNumber') }}</th><th class="p-3 text-left">{{ $t('ui.status') }}</th>
+              </tr></thead>
+              <tbody><tr v-for="row in batchRows" :key="row.id" class="border-t">
+                <td class="p-3"><input v-model="selectedWarrantyIds" :value="row.id" :aria-label="row.serial_number || row.warranty_code" :disabled="saving" type="checkbox" /></td>
+                <td class="p-3">{{ row.product?.title || '—' }}</td><td class="p-3 font-mono">{{ row.serial_number || '—' }}</td><td class="p-3">{{ row.status === 'pending' ? $t('ui.waitingWarrantyActivation') : row.status }}</td>
+              </tr></tbody>
+            </table>
+          </div>
+        </div>
 
         <!-- Section: Sale Selection (Create mode) -->
         <div v-if="!isEditing">
@@ -67,16 +85,16 @@
         </div>
 
         <!-- Section: Edit mode (single product) -->
-        <div v-if="isEditing">
+        <div v-if="isEditing && !isBatch">
           <h3 class="text-sm font-semibold text-gray-500 uppercase tracking-wider mb-4">{{ $t('ui.basicInformation') }}</h3>
           <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
               <label class="block text-sm font-medium text-gray-700 mb-1">{{ $t('ui.warrantyCode') }}</label>
-              <input v-model="form.warranty_code" required class="input" />
+              <input v-model="form.warranty_code" readonly class="input bg-gray-50" />
             </div>
             <div>
               <label class="block text-sm font-medium text-gray-700 mb-1">{{ $t('ui.serialNumber') }}</label>
-              <input v-model="form.serial_number" type="text" :placeholder="$t('ui.enterSerialNumber')" class="input" />
+              <input v-model="form.serial_number" :readonly="!!warrantyDetails?.installation_entry_id" type="text" :placeholder="$t('ui.enterSerialNumber')" class="input" />
             </div>
             <div>
               <label class="block text-sm font-medium text-gray-700 mb-1">{{ $t('ui.customer') }}</label>
@@ -98,10 +116,13 @@
         <!-- Section: Warranty Period -->
         <div>
           <h3 class="text-sm font-semibold text-gray-500 uppercase tracking-wider mb-4">{{ $t('ui.warrantyPeriod') }}</h3>
+          <p class="mb-4 text-sm text-gray-500">{{ $t('ui.manualWarrantyPeriodHelp') }}</p>
           <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div>
               <label class="block text-sm font-medium text-gray-700 mb-1">{{ $t('ui.status') }}</label>
-              <select v-model="form.status" required class="input">
+              <select v-model="form.status" @change="prepareActivation" required class="input">
+                <option v-if="isBatch" value="" disabled>{{ $t('ui.chooseWarrantyStatus') }}</option>
+                <option value="pending">{{ $t('ui.waitingWarrantyActivation') }}</option>
                 <option value="active">{{ $t('labels.active') }}</option>
                 <option value="expired">{{ $t('labels.expired') }}</option>
                 <option value="claimed">{{ $t('labels.claimed') }}</option>
@@ -109,11 +130,11 @@
             </div>
             <div>
               <label class="block text-sm font-medium text-gray-700 mb-1">{{ $t('ui.startDate') }}</label>
-              <input v-model="form.start_date" type="date" required class="input" />
+              <input v-model="form.start_date" @change="defaultEndDate" type="date" :required="form.status !== 'pending'" class="input" />
             </div>
             <div>
               <label class="block text-sm font-medium text-gray-700 mb-1">{{ $t('ui.endDate2') }}</label>
-              <input v-model="form.end_date" type="date" required class="input" />
+              <input v-model="form.end_date" type="date" :min="form.start_date" :required="form.status !== 'pending'" class="input" />
             </div>
           </div>
         </div>
@@ -121,7 +142,7 @@
         <hr class="border-gray-100" />
 
         <!-- Section: Notes -->
-        <div>
+        <div v-if="!isBatch">
           <h3 class="text-sm font-semibold text-gray-500 uppercase tracking-wider mb-4">{{ $t('ui.additionalNotes2') }}</h3>
           <textarea v-model="form.notes" rows="4" :placeholder="$t('ui.addAnyAdditionalNotesAboutThisWarranty')" class="input"></textarea>
         </div>
@@ -137,9 +158,9 @@
           <span v-else></span>
           <div class="flex space-x-3">
             <button type="button" @click="$router.push({ name: 'Warranties' })" class="btn-secondary">{{ $t('common.cancel') }}</button>
-            <button type="submit" :disabled="saving || (!isEditing && selectedProductIds.length === 0)"
+            <button type="submit" :disabled="saving || (isBatch && selectedWarrantyIds.length === 0) || (!isEditing && selectedProductIds.length === 0)"
               class="px-6 py-3 bg-gradient-to-r from-purple-600 to-purple-700 text-white rounded-lg hover:from-purple-700 hover:to-purple-800 transition-all duration-200 shadow-md hover:shadow-lg font-medium disabled:opacity-50">
-              {{ saving ? $t('sales.saving') : (isEditing ? $t('ui.updateWarranty') : `Save ${selectedProductIds.length} Warranty`) }}
+              {{ saving ? $t('sales.saving') : (isBatch ? $t('ui.saveSelectedWarranties', { count: selectedWarrantyIds.length }) : (isEditing ? $t('ui.updateWarranty') : `Save ${selectedProductIds.length} Warranty`)) }}
             </button>
           </div>
         </div>
@@ -163,23 +184,42 @@ const saleProducts = ref([]);
 const saving = ref(false);
 const error = ref('');
 const warrantyDetails = ref(null);
+const loading = ref(true);
+const loadFailed = ref(false);
+const batchRows = ref([]);
+const selectedWarrantyIds = ref([]);
 
 // Multi-product selection for create mode
 const selectedProductIds = ref([]);
 const serialNumbers = ref({}); // { product_id: 'serial_number' }
 
-const isEditing = computed(() => !!route.params.id);
+const isBatch = computed(() => route.name === 'WarrantyBatchEdit');
+const isEditing = computed(() => isBatch.value || !!route.params.id);
 
 const form = ref({
   warranty_code: '',
   serial_number: '',
   sale_id: '',
   product_id: '',
-  start_date: new Date().toISOString().split('T')[0],
+  start_date: '',
   end_date: '',
-  status: 'active',
+  status: 'pending',
   notes: '',
 });
+
+const localDate = date => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+const defaultEndDate = () => {
+  if (!form.value.start_date) { form.value.end_date = ''; return; }
+  const [year, month, day] = form.value.start_date.split('-').map(Number);
+  const lastDay = new Date(year + 1, month, 0).getDate();
+  form.value.end_date = localDate(new Date(year + 1, month - 1, Math.min(day, lastDay)));
+};
+const prepareActivation = () => {
+  if (form.value.status === 'active' && !form.value.start_date) {
+    form.value.start_date = localDate(new Date());
+    defaultEndDate();
+  }
+};
 
 const isProductSelected = (productId) => selectedProductIds.value.includes(productId);
 
@@ -237,6 +277,7 @@ const loadWarranty = async () => {
   } catch (err) {
     console.error('Error loading warranty:', err);
     error.value = uiText("Gagal memuat data garansi");
+    loadFailed.value = true;
   }
 };
 
@@ -245,9 +286,16 @@ const saveWarranty = async () => {
   error.value = '';
 
   try {
-    if (isEditing.value) {
+    if (isBatch.value) {
+      await api.put('/warranties/batch-edit', {
+        ids: selectedWarrantyIds.value, status: form.value.status,
+        start_date: form.value.start_date || null, end_date: form.value.end_date || null,
+      });
+    } else if (isEditing.value) {
       // Edit mode: single warranty update
-      await api.put(`/warranties/${route.params.id}`, form.value);
+      await api.put(`/warranties/${route.params.id}`, {
+        ...form.value, start_date: form.value.start_date || null, end_date: form.value.end_date || null,
+      });
     } else {
       // Create mode: batch create
       const items = selectedProductIds.value.map(productId => ({
@@ -257,8 +305,8 @@ const saveWarranty = async () => {
 
       await api.post('/warranties/batch', {
         sale_id: form.value.sale_id,
-        start_date: form.value.start_date,
-        end_date: form.value.end_date,
+        start_date: form.value.start_date || null,
+        end_date: form.value.end_date || null,
         status: form.value.status,
         notes: form.value.notes || null,
         items,
@@ -273,9 +321,23 @@ const saveWarranty = async () => {
 };
 
 onMounted(async () => {
-  await loadSales();
-  if (isEditing.value) {
-    await loadWarranty();
-  }
+  try {
+    if (isBatch.value) {
+      const response = await api.get('/warranties/batch-edit', { params: { sale_id: route.query.sale_id, project_id: route.query.project_id } });
+      batchRows.value = response.data.data;
+      if (!batchRows.value.length) throw new Error(uiText('Tidak ada warranty ditemukan'));
+      selectedWarrantyIds.value = batchRows.value.map(row => row.id);
+      const common = field => {
+        const values = [...new Set(batchRows.value.map(row => row[field]?.split('T')[0] || ''))];
+        return values.length === 1 ? values[0] : '';
+      };
+      Object.assign(form.value, { status: common('status'), start_date: common('start_date'), end_date: common('end_date') });
+    } else if (isEditing.value) {
+      await loadWarranty();
+    } else await loadSales();
+  } catch (err) {
+    error.value = err.response?.data?.message || err.message || uiText('Gagal memuat data garansi');
+    loadFailed.value = true;
+  } finally { loading.value = false; }
 });
 </script>

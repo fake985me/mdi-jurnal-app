@@ -29,9 +29,14 @@ class ProductController extends Controller
             ->withSum(['currentStocks' => fn ($q) => $q
                 ->whereNotNull('warehouse_id')
                 // Gudang project (hasil alokasi project invest) bukan stok tersedia
-                ->whereNotIn('warehouse_id', DB::table('project_investments')
-                    ->whereNotNull('warehouse_id')
-                    ->select('warehouse_id'))
+                ->where(function ($available) {
+                    $available->whereNotIn('warehouse_id', DB::table('project_investments')->whereNotNull('warehouse_id')->select('warehouse_id'));
+                    if (\Illuminate\Support\Facades\Schema::hasTable('project_material_stocks')) {
+                        $available->orWhereExists(fn ($returned) => $returned->selectRaw('1')->from('project_material_stocks')
+                            ->whereColumn('project_material_stocks.warehouse_id', 'current_stocks.warehouse_id')
+                            ->whereColumn('project_material_stocks.product_id', 'current_stocks.product_id'));
+                    }
+                })
             ], 'quantity');
 
         // Search

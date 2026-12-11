@@ -13,7 +13,8 @@ class StockController extends Controller
     public function index(Request $request)
     {
         try {
-            $showAllWarehouses = !$request->filled('warehouse_id');
+            $forSale = $request->boolean('for_sale');
+            $showAllWarehouses = !$request->filled('warehouse_id') && !$forSale;
 
             $query = CurrentStock::with([
                     'product.productCategories.category',
@@ -27,6 +28,16 @@ class StockController extends Controller
                 });
 
             // Filter by warehouse
+            if ($forSale) {
+                $query->whereNotNull('warehouse_id')->where(function ($available) {
+                    $available->whereNotIn('warehouse_id', \DB::table('project_investments')->whereNotNull('warehouse_id')->select('warehouse_id'));
+                    if (\Schema::hasTable('project_material_stocks')) {
+                        $available->orWhereExists(fn ($returned) => $returned->selectRaw('1')->from('project_material_stocks')
+                            ->whereColumn('project_material_stocks.warehouse_id', 'current_stocks.warehouse_id')
+                            ->whereColumn('project_material_stocks.product_id', 'current_stocks.product_id'));
+                    }
+                });
+            }
             if ($request->filled('warehouse_id')) {
                 $query->where('warehouse_id', $request->warehouse_id);
             }

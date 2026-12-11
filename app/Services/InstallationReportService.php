@@ -33,14 +33,15 @@ class InstallationReportService
 
     public function report(ProjectInvestment $project): array
     {
-        $entries = InstallationEntry::where('project_investment_id', $project->id)->with(['user:id,name', 'voider:id,name', 'line:id,name,unit'])->orderByDesc('entry_date')->orderByDesc('id')->get();
+        $entries = InstallationEntry::where('project_investment_id', $project->id)->with(['user:id,name', 'voider:id,name', 'line:id,name,unit', 'currentStock.product', 'currentStock.warehouse', 'returnedItem.product', 'serialProduct'])->orderByDesc('entry_date')->orderByDesc('id')->get();
         $active = $entries->whereNull('voided_at')->groupBy('installation_budget_line_id');
         $weights = $project->installation_weights ?? self::DEFAULT_WEIGHTS;
-        $budgetLines = InstallationBudgetLine::where('project_investment_id', $project->id)->withCount('entries')->orderBy('id')->get();
+        $budgetLines = InstallationBudgetLine::where('project_investment_id', $project->id)->withCount('entries')
+            ->when(\Illuminate\Support\Facades\Schema::hasTable('installation_adjustments'), fn ($query) => $query->withCount('adjustments'))->orderBy('id')->get();
         $progress = app(InstallationProgressService::class);
         $sources = $progress->sources($project->id);
         $links = $progress->resolve($budgetLines, $sources);
-        $detailedInstallation = $budgetLines->contains(fn ($line) => (float) $active->get($line->id, collect())->where('kind', 'installation')->sum('quantity') > 0 || ($links->get($line->id)['installed'] ?? 0) > 0);
+        $detailedInstallation = $budgetLines->contains(fn ($line) => $active->get($line->id, collect())->contains('kind', 'installation') || ($links->get($line->id)['installed'] ?? 0) > 0);
         $summaryInstallation = !$detailedInstallation && (float) $project->installation_progress > 0
             ? min(100, (float) $project->installation_progress) / 100 : null;
         $totals = array_fill_keys(['material_budget', 'service_budget', 'quotation', 'requested', 'actual_material', 'actual_service', 'stock_value', 'cash_spent', 'earned_value', 'delivery_value', 'installed_value', 'tested_value', 'billing_value'], 0.0);
@@ -59,7 +60,7 @@ class InstallationReportService
             $stock = $sum('stock', 'amount');
             $materialExpense = (float) $records->where('kind', 'expense')->where('category', 'material')->sum('amount');
             $serviceExpense = (float) $records->where('kind', 'expense')->where('category', 'service')->sum('amount');
-            $ratios = ['delivery' => min(1, $delivered / $q), 'installation' => min(1, $installed / $q), 'testing' => min(1, $tested / $q)];
+            $ratios = ['delivery' => $q > 0 ? min(1, $delivered / $q) : 0, 'installation' => $q > 0 ? min(1, $installed / $q) : 0, 'testing' => $q > 0 ? min(1, $tested / $q) : 0];
             if ($summaryInstallation !== null) $ratios['installation'] = $summaryInstallation;
             // Pure service rows have no material delivery milestone.
             $applicable = $material > 0 ? $weights : ['installation' => $weights['installation'], 'testing' => $weights['testing']];
@@ -92,6 +93,10 @@ class InstallationReportService
         return [
             'project' => $project->only(['id', 'project_code', 'project_name', 'client_name', 'project_location', 'type', 'status', 'po_number', 'po_value']),
             'weights' => $weights, 'lines' => $lines, 'entries' => $entries, 'progress_sources' => $sources,
+            'adjustments' => \Illuminate\Support\Facades\Schema::hasTable('installation_adjustments')
+                ? \App\Models\InstallationAdjustment::with(['user:id,name', 'line:id,name,unit'])->where('project_investment_id', $project->id)->orderByDesc('id')->get() : [],
+            'project_material_stocks' => \Illuminate\Support\Facades\Schema::hasTable('project_material_stocks')
+                ? \App\Models\ProjectMaterialStock::with(['warehouse:id,name', 'product.currentStocks'])->where('project_investment_id', $project->id)->where(fn ($q) => $q->where('quantity', '>', 0)->orWhereNotNull('product_id'))->orderBy('name')->get() : [],
             'summary' => array_merge($totals, [
                 'budget' => $budget, 'actual_cost' => $actual, 'remaining_budget' => round($budget - $actual, 2),
                 'remaining_after_requests' => round($budget - $totals['requested'], 2),

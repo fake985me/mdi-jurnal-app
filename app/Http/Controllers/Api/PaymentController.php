@@ -230,7 +230,14 @@ class PaymentController extends Controller
 
     public function index(Request $request)
     {
-        $query = Payment::with(['payable', 'user', 'bankAccount'])->orderBy('created_at', 'desc');
+        $query = Payment::with([
+            'payable' => fn ($relation) => $relation->morphWith([
+                Purchase::class => ['items.product'],
+                Sale::class => ['items.product', 'items.projectMaterial:id,is_service'],
+            ]),
+            'user',
+            'bankAccount',
+        ])->orderBy('created_at', 'desc');
 
         // Accounting shows the DP together with its balance. Keep both records
         // in Transactions, and collapse before pagination so pages stay accurate.
@@ -297,6 +304,11 @@ class PaymentController extends Controller
         $reverseMap = $this->reversePayableMap();
         /** @var \Illuminate\Pagination\LengthAwarePaginator $payments */
         $payments->through(function ($payment) use ($reverseMap) {
+            if ($payment->payable instanceof Sale) {
+                foreach ($payment->payable->items as $item) {
+                    $item->setAttribute('item_type', $item->projectMaterial?->is_service || $payment->payable->sale_kind === 'service' ? 'service' : 'goods');
+                }
+            }
             $this->appendPaymentTotals($payment);
             $payment->setAttribute('payable_type_label', $reverseMap[$payment->payable_type] ?? $payment->payable_type);
             $payment->setAttribute('payable_reference', $payment->payable ? $this->getPayableLabel($payment->payable) : '—');

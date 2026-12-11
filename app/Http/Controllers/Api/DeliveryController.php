@@ -108,7 +108,6 @@ class DeliveryController extends Controller
         if (!$saleId) {
             return 0;
         }
-        $sale = Sale::with('invoice')->find($saleId);
         $products = [];
         $existingKeys = [];
         foreach (Warranty::where('sale_id', $saleId)->get(['product_id', 'serial_number']) as $existingWarranty) {
@@ -117,12 +116,6 @@ class DeliveryController extends Controller
                 $existingKeys[$existingWarranty->product_id . ':' . $sn] = true;
             }
         }
-
-        $purchaseDate = $sale?->invoice?->invoice_date
-            ?? $sale?->sale_date
-            ?? $delivery->shipped_date
-            ?? now();
-        $startDate = Carbon::parse($purchaseDate);
 
         foreach ($items as $item) {
             $serialNumber = trim((string) ($item['serial_number'] ?? ''));
@@ -146,14 +139,7 @@ class DeliveryController extends Controller
             if (!$product) {
                 continue;
             }
-            $warrantyMonths = $product->warranty_period_months ?? 12;
-
-            // Skip if warranty period is 0 (no warranty for this product)
-            if ($warrantyMonths <= 0) {
-                continue;
-            }
-
-            $endDate = $startDate->copy()->addMonthsNoOverflow($warrantyMonths);
+            $warrantyMonths = 12;
 
             Warranty::create([
                 'warranty_code' => $this->generateWarrantyCode($productId),
@@ -162,9 +148,9 @@ class DeliveryController extends Controller
                 'sale_id' => $saleId,
                 'user_id' => auth()->id(),
                 'warranty_period_months' => $warrantyMonths,
-                'start_date' => $startDate,
-                'end_date' => $endDate,
-                'status' => 'active',
+                'start_date' => null,
+                'end_date' => null,
+                'status' => 'pending',
                 'notes' => 'Auto-created from delivery ' . ($delivery->tracking_number ?? $delivery->id),
             ]);
 

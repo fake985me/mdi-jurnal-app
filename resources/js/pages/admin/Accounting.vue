@@ -80,10 +80,14 @@
       <table class="min-w-full">
         <thead class="table-header">
           <tr>
+            <th class="w-10 px-3 py-3"><span class="sr-only">{{ $t('ui.orderedProducts') }}</span></th>
             <th class="px-3 py-3 text-left text-xs font-medium text-gray-500 uppercase">{{ $t('sales.date') }}</th>
             <th class="px-3 py-3 text-left text-xs font-medium text-gray-500 uppercase">{{ $t('ui.type') }}</th>
             <th class="px-3 py-3 text-left text-xs font-medium text-gray-500 uppercase">{{ $t('ui.reference') }}</th>
             <th class="px-3 py-3 text-left text-xs font-medium text-gray-500 uppercase">{{ $t('ui.party') }}</th>
+            <th class="px-3 py-3 text-left text-xs font-medium text-gray-500 uppercase">
+              {{ $t('sales.product') }}
+            </th>
             <th class="px-2 py-3 text-left text-xs font-medium text-gray-500 uppercase">{{ $t('ui.paymentStatus') }}</th>
             <th class="px-3 py-3 text-right text-xs font-medium text-gray-500 uppercase">{{ $t('ui.amount') }}</th>
             <th class="px-3 py-3 text-right text-xs font-medium text-gray-500 uppercase">{{ $t('ui.invoiceTotal') }}</th>
@@ -95,7 +99,13 @@
           </tr>
         </thead>
         <tbody class="bg-white divide-y divide-gray-200">
-          <tr v-for="payment in accountingRows" :key="payment.row_key || payment.id" class="hover:bg-gray-50 transition-colors">
+          <template v-for="payment in accountingRows" :key="payment.row_key || payment.id">
+          <tr @click="toggleProducts(payment)" :class="['hover:bg-indigo-50/40 transition-colors', payment.payable?.items?.length ? 'cursor-pointer' : '']">
+            <td class="px-3 py-3 text-center">
+              <button v-if="payment.payable?.items?.length" type="button" @click.stop="toggleProducts(payment)" :aria-expanded="!!expandedProducts[payment.row_key || payment.id]" :aria-controls="`payment-products-${payment.row_key || payment.id}`" :aria-label="$t('ui.orderedProducts')" class="p-1 text-slate-400 hover:text-indigo-600">
+                <span aria-hidden="true" class="inline-block transition-transform" :class="expandedProducts[payment.row_key || payment.id] ? 'rotate-90' : ''">▸</span>
+              </button>
+            </td>
             <td class="px-3 py-3 text-sm text-gray-700 whitespace-nowrap">{{ formatDate(payment.payment_date) }}</td>
             <td class="px-3 py-3">
               <span :class="getTypeBadge(payment.payable_type_label)" class="text-xs font-medium px-2 py-1 rounded-full whitespace-nowrap">
@@ -104,6 +114,13 @@
             </td>
             <td class="px-3 py-3 text-sm font-medium text-gray-900 whitespace-nowrap">{{ payment.payable_reference || payment.reference_number || '—' }}</td>
             <td class="px-3 py-3 text-sm text-gray-700 max-w-30 truncate">{{ payment.payable_party || '—' }}</td>
+            <td class="px-3 py-3 text-sm">
+              <template v-if="payment.payable?.items?.length">
+                <p v-for="item in payment.payable.items.slice(0, 2)" :key="item.id" class="max-w-40 truncate text-xs text-slate-700" :title="productName(item)">{{ productName(item) }} <span class="text-slate-400">×{{ item.quantity }}</span></p>
+                <p v-if="payment.payable.items.length > 2" class="text-[11px] text-slate-400">+{{ payment.payable.items.length - 2 }} {{ $t('ui.more') }}</p>
+              </template>
+              <span v-else class="text-gray-400">—</span>
+            </td>
             <td class="px-2 py-3 text-sm text-gray-700 whitespace-nowrap">{{ payment.display_payment_status || $label(payment.payment_type) }}</td>
             <td class="px-3 py-3 text-sm text-gray-900 text-right whitespace-nowrap">
               <p class="font-bold">{{ formatCurrency(payment.amount) }}</p>
@@ -133,7 +150,7 @@
                 {{ $label(payment.display_status || payment.status) }}
               </span>
             </td>
-            <td class="px-3 py-3 text-right text-sm whitespace-nowrap sticky right-0 bg-white space-x-1">
+            <td @click.stop class="px-3 py-3 text-right text-sm whitespace-nowrap sticky right-0 bg-white space-x-1">
               <button
                 v-if="payment.payable_type_label !== 'expense'" @click="editPayment(payment)"
                 class="text-blue-600 hover:text-blue-900 font-medium"
@@ -143,8 +160,27 @@
               <router-link v-if="payment.payable_type_label === 'expense'" :to="{ name: 'Expenses', query: { expense: payment.payable_id } }" class="text-blue-600">{{ $t('expenses.manage') }}</router-link>
             </td>
           </tr>
+          <tr v-if="expandedProducts[payment.row_key || payment.id] && payment.payable?.items?.length" :id="`payment-products-${payment.row_key || payment.id}`">
+            <td colspan="14" class="p-4 bg-indigo-50/30">
+              <section class="w-full md:w-1/3 min-w-0 rounded-xl border border-slate-200 bg-white p-3">
+                <h3 class="mb-2 text-xs font-bold uppercase text-slate-500">{{ $t('ui.orderedProducts') }}</h3>
+                <PaginatedItems :items="payment.payable.items" v-slot="{ items }">
+                  <div v-for="group in productGroups(payment, items)" :key="group.kind" class="mt-3">
+                    <h4 class="mb-2 text-xs font-semibold text-slate-500">{{ $t(`saleItemGroups.${group.kind}`) }}</h4>
+                    <ul class="space-y-1 text-sm">
+                      <li v-for="item in group.items" :key="item.id" class="flex items-center justify-between gap-3 text-slate-700">
+                        <span class="min-w-0 truncate" :title="productName(item)">{{ productName(item) }}</span>
+                        <span class="shrink-0 text-slate-400">× {{ item.quantity }} {{ item.unit || '' }}</span>
+                      </li>
+                    </ul>
+                  </div>
+                </PaginatedItems>
+              </section>
+            </td>
+          </tr>
+          </template>
           <tr v-if="!payments.data?.length && !loading">
-              <td colspan="12" class="px-4 py-8 text-center text-gray-500">{{ $t('ui.noPaymentsFound') }}</td>
+              <td colspan="14" class="px-4 py-8 text-center text-gray-500">{{ $t('ui.noPaymentsFound') }}</td>
           </tr>
         </tbody>
       </table>
@@ -283,9 +319,21 @@ import { uiText, uiLocale } from '../../utils/uiText';
 
 import { ref, computed, onMounted } from 'vue';
 import api from '../../services/api';
+import PaginatedItems from '../../components/PaginatedItems.vue';
 import { Dialog, DialogPanel, DialogTitle, Menu, MenuButton, MenuItem, MenuItems } from '@headlessui/vue';
 
 const payments = ref({ data: [] });
+const expandedProducts = ref({});
+const toggleProducts = payment => {
+  if (!payment.payable?.items?.length) return;
+  const key = payment.row_key || payment.id;
+  expandedProducts.value[key] = !expandedProducts.value[key];
+};
+const productName = item => item.product?.title || item.product?.name || item.description || item.product_name || '—';
+const productGroups = (payment, items) => ['goods', 'service'].map(kind => ({
+  kind,
+  items: items.filter(item => (item.item_type || (payment.payable?.sale_kind === 'service' ? 'service' : 'goods')) === kind),
+})).filter(group => group.items.length);
 const accountingRows = computed(() => {
   return (payments.value.data || []).map(row => {
     if (row.payable_type_label !== 'sale' || row.payment_type !== 'dp' || row.status === 'cancelled') return row;

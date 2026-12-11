@@ -138,6 +138,8 @@ Route::middleware(['auth:sanctum', \App\Http\Middleware\AuthorizeInternalApi::cl
     Route::apiResource('assets', App\Http\Controllers\Api\AssetController::class);
 
     // Warranties
+    Route::get('/warranties/batch-edit', [App\Http\Controllers\Api\WarrantyController::class, 'batchEdit']);
+    Route::put('/warranties/batch-edit', [App\Http\Controllers\Api\WarrantyController::class, 'batchUpdate']);
     Route::post('/warranties/batch', [App\Http\Controllers\Api\WarrantyController::class, 'batchStore']);
     Route::apiResource('warranties', App\Http\Controllers\Api\WarrantyController::class);
 
@@ -184,6 +186,13 @@ Route::middleware(['auth:sanctum', \App\Http\Middleware\AuthorizeInternalApi::cl
     Route::post('/project-investments/{id}/complete', [App\Http\Controllers\Api\ProjectInvestmentController::class, 'complete']);
     Route::post('/project-investments/{id}/cancel', [App\Http\Controllers\Api\ProjectInvestmentController::class, 'cancel']);
     Route::get('/project-investments/{id}/installation', [App\Http\Controllers\Api\InstallationController::class, 'show']);
+    Route::get('/installation-shipments/{id}', [App\Http\Controllers\Api\InstallationShipmentSerialController::class, 'show']);
+    Route::post('/installation-shipments/{id}/serials', [App\Http\Controllers\Api\InstallationShipmentSerialController::class, 'save']);
+    Route::get('/installation-shipments/{id}/serial-template', [App\Http\Controllers\Api\ProjectShipmentWorkbookController::class, 'installationTemplate']);
+    Route::post('/installation-shipments/{id}/import-serials', [App\Http\Controllers\Api\ProjectShipmentWorkbookController::class, 'installationImport']);
+    Route::get('/stock-transfers/{stockTransfer}/serial-template', [App\Http\Controllers\Api\ProjectShipmentWorkbookController::class, 'transferTemplate']);
+    Route::post('/stock-transfers/{stockTransfer}/import-serials', [App\Http\Controllers\Api\ProjectShipmentWorkbookController::class, 'transferImport']);
+    Route::get('/project-investments/{id}/installation/stock-options', [App\Http\Controllers\Api\InstallationController::class, 'stockOptions']);
     Route::post('/project-investments/{id}/installation/lines', [App\Http\Controllers\Api\InstallationController::class, 'saveLine']);
     Route::post('/project-investments/{id}/installation/import-budget', [App\Http\Controllers\Api\InstallationController::class, 'importBudget']);
     Route::put('/project-investments/{id}/installation/lines/{lineId}', [App\Http\Controllers\Api\InstallationController::class, 'saveLine']);
@@ -191,7 +200,9 @@ Route::middleware(['auth:sanctum', \App\Http\Middleware\AuthorizeInternalApi::cl
     Route::delete('/project-investments/{id}/installation/lines/{lineId}', [App\Http\Controllers\Api\InstallationController::class, 'deleteLine']);
     Route::put('/project-investments/{id}/installation/weights', [App\Http\Controllers\Api\InstallationController::class, 'settings']);
     Route::post('/project-investments/{id}/installation/entries', [App\Http\Controllers\Api\InstallationController::class, 'storeEntry']);
+    Route::post('/project-investments/{id}/installation/entries/{entryId}/stock-source', [App\Http\Controllers\Api\InstallationController::class, 'assignStock']);
     Route::post('/project-investments/{id}/installation/import-entries', [App\Http\Controllers\Api\InstallationController::class, 'importEntries']);
+    Route::post('/project-investments/{id}/installation/adjustments', [App\Http\Controllers\Api\InstallationAdjustmentController::class, 'store']);
     Route::post('/project-investments/{id}/installation/entries/{entryId}/attachments', [App\Http\Controllers\Api\InstallationController::class, 'uploadEntryAttachments']);
     Route::get('/project-investments/{id}/installation/entries/{entryId}/attachments/{attachment}', [App\Http\Controllers\Api\InstallationController::class, 'downloadEntryAttachment']);
     Route::post('/project-investments/{id}/installation/entries/{entryId}/void', [App\Http\Controllers\Api\InstallationController::class, 'voidEntry']);

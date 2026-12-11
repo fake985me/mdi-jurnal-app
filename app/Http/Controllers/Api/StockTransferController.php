@@ -91,35 +91,51 @@ class StockTransferController extends Controller
         return response()->json($stockTransfer);
     }
 
-    public function serials(Request $request, StockTransfer $stockTransfer)
+    public function serials(Request $request, StockTransfer $stockTransfer, bool $allowPartial = false)
     {
         $data = $request->validate(['serial_numbers' => 'required|array|min:1',
+            'product_numbers' => 'sometimes|array', 'product_numbers.*' => 'nullable|string|max:255',
+            'serial_packing' => 'sometimes|array',
+            'serial_packing.*.box_number' => 'sometimes|integer|min:1|max:100000',
+            'serial_packing.*.units_per_box' => 'sometimes|integer|min:1|max:100000',
             'serial_numbers.*' => 'required|string|max:255']);
         $serials = array_map('trim', $data['serial_numbers']);
         try {
-            return DB::transaction(function () use ($stockTransfer, $serials) {
+            return DB::transaction(function () use ($stockTransfer, $serials, $data, $allowPartial) {
                 $candidate = $stockTransfer->projectItem;
                 $project = $candidate?->project()->lockForUpdate()->firstOrFail();
                 $transfer = StockTransfer::lockForUpdate()->findOrFail($stockTransfer->id);
                 $item = $candidate ? \App\Models\ProjectInvestmentItem::lockForUpdate()->findOrFail($candidate->id) : null;
+                if (!$transfer->product) throw new \RuntimeException('Produk harus terdaftar di database sebelum mengisi SN.');
                 $old = $transfer->serial_numbers ?? [];
                 if (!in_array($transfer->status, ['pending', 'in_transit'], true) ||
                     ($transfer->status === 'in_transit' && $old && $old !== $serials)) {
                     throw new \RuntimeException('SN pengiriman yang sudah diproses tidak dapat diganti.');
                 }
                 $normalized = array_map('strtolower', $serials);
-                if (count($serials) !== $transfer->quantity || in_array('', $normalized, true) || count(array_unique($normalized)) !== count($normalized)) {
+                if (($allowPartial ? count($serials) > $transfer->quantity : count($serials) !== $transfer->quantity) || in_array('', $normalized, true) || count(array_unique($normalized)) !== count($normalized)) {
                     throw new \RuntimeException('Isi satu SN unik untuk setiap unit pada transfer ini.');
                 }
                 if ($project) {
                     if (!in_array($project->status, ['approved', 'active'], true) && $transfer->project_action !== 'return') throw new \RuntimeException('Proyek tidak aktif untuk pencatatan SN.');
-                    if ($transfer->project_action === 'allocation' && $transfer->quantity === $item->quantity) {
-                        if ($item->returned_item_id && $serials !== ($item->serial_numbers ?? [])) throw new \RuntimeException('SN stok RMA harus sesuai unit asal.');
-                        if ($transfer->status === 'in_transit' && $item->serial_numbers && $serials !== $item->serial_numbers) throw new \RuntimeException('SN harus sesuai barang proyek yang dikirim.');
+                    if (($transfer->project_action === 'allocation' && $transfer->quantity === $item->quantity)
+                        || ($transfer->project_action === 'client_request' && $transfer->quantity <= $item->quantity)) {
+                        $itemSerials = array_map('strtolower', $item->serial_numbers ?? []);
+                        if ($item->returned_item_id && array_diff($normalized, $itemSerials)) throw new \RuntimeException('SN stok RMA harus sesuai unit asal.');
+                        if ($transfer->status === 'in_transit' && $itemSerials && array_diff($normalized, $itemSerials)) throw new \RuntimeException('SN harus sesuai barang proyek yang dikirim.');
                         foreach ($project->items()->where('product_id', $transfer->product_id)->where('id', '!=', $item->id)->get() as $other) {
                             if (array_intersect($normalized, array_map('strtolower', $other->serial_numbers ?? []))) throw new \RuntimeException('SN sudah digunakan pada barang proyek lainnya.');
                         }
-                        $item->update(['serial_numbers' => $serials]);
+                        if ($transfer->project_action === 'client_request') {
+                            $otherSerials = $item->transfers()->where('id', '!=', $transfer->id)->where('project_action', 'client_request')
+                                ->where('status', '!=', 'cancelled')->get()->flatMap(fn ($other) => $other->serial_numbers ?? [])->all();
+                            if (array_intersect($normalized, array_map('strtolower', $otherSerials))) throw new \RuntimeException('SN sudah digunakan pada tiket pengiriman lainnya.');
+                            $combined = array_merge($otherSerials, $serials);
+                            if (count($combined) > $item->quantity) throw new \RuntimeException('Jumlah SN melebihi rencana barang proyek.');
+                            $item->update(['serial_numbers' => $combined]);
+                        } else {
+                            $item->update(['serial_numbers' => $serials]);
+                        }
                     } elseif ($serials !== $old) {
                         throw new \RuntimeException('Gunakan proses penggantian barang untuk mengubah SN retur atau pengganti.');
                     }
@@ -131,7 +147,10 @@ class StockTransferController extends Controller
                             'product' => $item->product?->title, 'unit_price' => $item->unit_price, 'total_price' => $item->total_price],
                     ]);
                 }
-                $transfer->update(['serial_numbers' => $serials]);
+                $transfer->update(['serial_numbers' => $serials,
+                    ...(isset($data['product_numbers']) ? ['product_numbers' => $data['product_numbers']] : []),
+                    ...($allowPartial ? ['serial_packing' => $data['serial_packing'] ?? []] : []),
+                ]);
                 return response()->json($transfer->load(['product', 'fromWarehouse', 'toWarehouse']));
             });
         } catch (\Exception $error) {

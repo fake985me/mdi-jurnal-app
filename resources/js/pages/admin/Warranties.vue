@@ -17,8 +17,9 @@
           :placeholder="$t('ui.cariSerialNumberProdukAtauInvoice')"
           class="input flex-1"
         />
-        <select v-model="filters.status" @change="loadWarranties" class="input md:w-48">
+        <select v-model="filters.status" @change="loadWarranties()" class="input md:w-48">
           <option value="">{{ $t('sales.allStatus') }}</option>
+          <option value="pending">{{ $t('ui.waitingWarrantyActivation') }}</option>
           <option value="active">{{ $t('labels.active') }}</option>
           <option value="expired">{{ $t('labels.expired') }}</option>
           <option value="claimed">{{ $t('labels.claimed') }}</option>
@@ -60,7 +61,7 @@
                       <span class="text-sm font-semibold text-indigo-900">{{ group.invoice }}</span>
                       <span v-if="group.customer" class="ml-2 text-xs text-indigo-700">{{ group.customer }}</span>
                     </div>
-                    <span class="text-xs text-indigo-700">{{ group.items.length }} {{ $t('ui.warranty') }}</span>
+                    <button v-if="group.saleId || group.projectId" @click="router.push({ name: 'WarrantyBatchEdit', query: group.saleId ? { sale_id: group.saleId } : { project_id: group.projectId } })" class="btn-secondary text-xs">{{ $t('ui.editWarrantiesTogether') }}</button>
                   </div>
                 </td>
               </tr>
@@ -77,8 +78,8 @@
                 </td>
                 <td class="px-6 py-4"><span :class="getStatusBadge(warranty.status)">{{ formatStatus(warranty.status) }}</span></td>
                 <td class="px-6 py-4 text-right text-sm">
-                  <button @click="editWarranty(warranty.id)" class="mr-4 font-medium text-indigo-600 hover:text-indigo-800">{{ $t('common.edit') }}</button>
-                  <button @click="deleteWarranty(warranty.id)" class="font-medium text-red-600 hover:text-red-800">{{ $t('common.delete') }}</button>
+                  <button v-if="warranty.status !== 'void'" @click="editWarranty(warranty.id)" class="mr-4 font-medium text-indigo-600 hover:text-indigo-800">{{ $t('common.edit') }}</button>
+                  <button v-if="!warranty.installation_entry_id" @click="deleteWarranty(warranty.id)" class="font-medium text-red-600 hover:text-red-800">{{ $t('common.delete') }}</button>
                 </td>
               </tr>
             </template>
@@ -118,12 +119,15 @@ const groupedWarranties = computed(() => {
   const groups = new Map();
 
   for (const warranty of warranties.value.data || []) {
-    const key = warranty.sale_id || `warranty-${warranty.id}`;
+    const project = warranty.installation_entry?.project;
+    const key = warranty.sale_id || (project ? `project-${project.id}` : `warranty-${warranty.id}`);
     if (!groups.has(key)) {
       groups.set(key, {
         key,
-        invoice: warranty.sale?.invoice_number || uiText("Tanpa Faktur"),
-        customer: warranty.sale?.customer_name || '',
+        saleId: warranty.sale_id,
+        projectId: project?.id,
+        invoice: warranty.sale?.invoice_number || project?.project_code || uiText("Tanpa Faktur"),
+        customer: warranty.sale?.customer_name || project?.client_name || '',
         items: [],
       });
     }
@@ -133,8 +137,9 @@ const groupedWarranties = computed(() => {
   return [...groups.values()];
 });
 const formatDate = (date) => date ? new Date(date).toLocaleDateString(uiLocale(), { day: '2-digit', month: 'short', year: 'numeric' }) : '-';
-const formatStatus = (status) => (status || '').toUpperCase();
+const formatStatus = (status) => status === 'pending' ? uiText('Menunggu aktivasi') : (status || '').toUpperCase();
 const getStatusBadge = (status) => ({
+  pending: 'badge-warning',
   active: 'badge-success',
   expired: 'badge-danger',
   claimed: 'badge-warning',

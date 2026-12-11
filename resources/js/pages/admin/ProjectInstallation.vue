@@ -21,7 +21,7 @@
       </div>
       <p v-if="report.lines.some(line => Number(line.budget) === 0)" class="rounded-lg bg-amber-50 p-4 text-sm text-amber-800">{{ t('installation.zeroBudgetHelp') }}</p>
       <nav class="flex gap-2 border-b border-gray-200 overflow-x-auto" :aria-label="t('installation.title')">
-        <button v-for="tab in ['report', 'budget', 'requests', 'journal']" :key="tab" type="button" :disabled="saving" @click="activeTab = tab" :aria-current="activeTab === tab ? 'page' : undefined" :class="activeTab === tab ? 'border-indigo-600 text-indigo-700' : 'border-transparent text-gray-500'" class="border-b-2 px-5 py-3 whitespace-nowrap font-medium">{{ t(`installation.tabs.${tab}`) }}</button>
+        <button v-for="tab in ['report', 'budget', 'requests', 'journal', 'adjustments']" :key="tab" type="button" :disabled="saving" @click="activeTab = tab" :aria-current="activeTab === tab ? 'page' : undefined" :class="activeTab === tab ? 'border-indigo-600 text-indigo-700' : 'border-transparent text-gray-500'" class="border-b-2 px-5 py-3 whitespace-nowrap font-medium">{{ t(`installation.tabs.${tab}`) }}</button>
       </nav>
       <div v-if="isRequestsTab && canWrite" class="card p-4 space-y-2">
         <label class="block text-sm font-medium">{{ t('projectFinance.route') }}<select v-model="requestRoute" name="funding_route" class="input mt-1"><option value="expense">{{ t('projectFinance.viaExpense') }}</option><option value="purchase">{{ t('projectFinance.viaPurchase') }}</option></select></label>
@@ -29,6 +29,7 @@
         <router-link v-if="requestRoute === 'purchase'" :to="{ name: 'Purchases', query: { type: 'request' } }" class="text-sm text-indigo-600 underline">{{ t('projectFinance.openRequests') }}</router-link>
       </div>
 
+      <InstallationAdjustments v-if="activeTab === 'adjustments'" :report="report" :base-url="base()" :can-write="canWrite" @saved="refreshReport" />
       <div v-if="activeTab === 'report'" class="space-y-5">
         <div class="flex justify-end"><button @click="refreshReport" :disabled="loading || saving" class="btn-secondary">{{ t('ui.update') }}</button></div>
         <div v-if="!report.lines.length" class="card p-6 space-y-3"><p>{{ t('installation.empty') }}</p><button v-if="canWrite" @click="activeTab = 'budget'" class="btn-primary">{{ t('installation.addLine') }}</button></div>
@@ -91,7 +92,7 @@
         </form>
         <div class="table-wrapper"><div class="card-header font-semibold">{{ t('installation.tabs.budget') }}</div><div class="overflow-x-auto">
           <table class="min-w-full text-sm"><thead class="table-header"><tr><th class="p-3 text-left">{{ t('installation.item') }}</th><th class="p-3 text-right">{{ t('sales.quantity') }}</th><th v-for="field in priceFields" :key="field" class="p-3 text-right whitespace-nowrap">{{ t(`installation.${field}`) }}</th><th class="p-3 text-right">{{ t('installation.summary.budget') }}</th><th class="p-3 text-right">{{ t('installation.summary.quotation') }}</th><th class="p-3 text-left">{{ t('installation.progressSource') }}</th><th class="p-3 text-right">{{ t('sales.actions') }}</th></tr></thead>
-            <tbody class="divide-y bg-white"><tr v-for="line in report.lines" :key="line.id"><td class="p-3 font-medium">{{ line.name }}<p class="text-xs font-normal text-gray-500">{{ line.notes }}</p></td><td class="p-3 text-right whitespace-nowrap">{{ number(line.quantity) }} {{ line.unit }}</td><td v-for="field in priceFields" :key="field" class="p-3 text-right whitespace-nowrap">{{ currency(line[field]) }}</td><td class="p-3 text-right whitespace-nowrap">{{ currency(line.budget) }}</td><td class="p-3 text-right whitespace-nowrap">{{ currency(line.quotation) }}</td><td class="p-3 min-w-64"><select :value="line.source_mode || 'auto'" @change="setProgressSource(line, $event.target.value)" :disabled="!canWrite || saving" :aria-label="t('installation.progressSource')" class="input text-xs"><option value="auto">{{ t('installation.sourceAuto') }}</option><option value="manual">{{ t('installation.sourceManual') }}</option><option v-for="source in report.progress_sources || []" :key="source.key" :value="source.key">{{ source.name }} ({{ number(source.quantity) }} {{ source.unit }}) ? {{ source.key.startsWith('material-') ? t('projectInvestment.tabs.materials') : t('projectInvestment.tabs.items') }}</option></select><p class="mt-1 text-xs" :class="line.resolved_source ? 'text-blue-700' : 'text-gray-500'">{{ line.resolved_source ? t('installation.sourceLinked', {name: line.resolved_source.name}) : t('installation.sourceUnlinked') }}</p></td><td class="p-3 text-right whitespace-nowrap"><template v-if="canWrite && !line.entries_count"><button @click="editLine(line)" class="text-indigo-600 mr-3">{{ t('common.edit') }}</button><button @click="deleteLine(line)" class="text-red-600">{{ t('common.delete') }}</button></template><span v-else class="text-xs text-gray-500">{{ t('installation.locked') }}</span></td></tr><tr v-if="!report.lines.length"><td colspan="10" class="p-8 text-center text-gray-500">{{ t('installation.empty') }}</td></tr></tbody>
+            <tbody class="divide-y bg-white"><tr v-for="line in report.lines" :key="line.id"><td class="p-3 font-medium">{{ line.name }}<p class="text-xs font-normal text-gray-500">{{ line.notes }}</p></td><td class="p-3 text-right whitespace-nowrap">{{ number(line.quantity) }} {{ line.unit }}</td><td v-for="field in priceFields" :key="field" class="p-3 text-right whitespace-nowrap">{{ currency(line[field]) }}</td><td class="p-3 text-right whitespace-nowrap">{{ currency(line.budget) }}</td><td class="p-3 text-right whitespace-nowrap">{{ currency(line.quotation) }}</td><td class="p-3 min-w-64"><select :value="line.source_mode || 'auto'" @change="setProgressSource(line, $event.target.value)" :disabled="!canWrite || saving" :aria-label="t('installation.progressSource')" class="input text-xs"><option value="auto">{{ t('installation.sourceAuto') }}</option><option value="manual">{{ t('installation.sourceManual') }}</option><option v-for="source in report.progress_sources || []" :key="source.key" :value="source.key">{{ source.name }} ({{ number(source.quantity) }} {{ source.unit }}) ? {{ source.key.startsWith('material-') ? t('projectInvestment.tabs.materials') : t('projectInvestment.tabs.items') }}</option></select><p class="mt-1 text-xs" :class="line.resolved_source ? 'text-blue-700' : 'text-gray-500'">{{ line.resolved_source ? t('installation.sourceLinked', {name: line.resolved_source.name}) : t('installation.sourceUnlinked') }}</p></td><td class="p-3 text-right whitespace-nowrap"><template v-if="canWrite && !line.entries_count && !line.adjustments_count"><button @click="editLine(line)" class="text-indigo-600 mr-3">{{ t('common.edit') }}</button><button @click="deleteLine(line)" class="text-red-600">{{ t('common.delete') }}</button></template><span v-else class="text-xs text-gray-500">{{ t('installation.locked') }}</span></td></tr><tr v-if="!report.lines.length"><td colspan="10" class="p-8 text-center text-gray-500">{{ t('installation.empty') }}</td></tr></tbody>
           </table>
         </div></div>
       </div>
@@ -103,6 +104,7 @@
             <div>
               <h3 class="font-semibold">{{ t(isRequestsTab ? 'installation.importRequestsTitle' : 'installation.importEntriesTitle') }}</h3>
               <p class="mt-1 text-xs text-gray-500">{{ t(isRequestsTab ? 'installation.importRequestsHelp' : 'installation.importRealizationHelp') }}</p>
+              <p v-if="!isRequestsTab" class="mt-2 text-xs text-indigo-700">{{ t('installation.deliveryImportHint') }}</p>
             </div>
             <button type="button" @click="downloadEntriesTemplate" :disabled="saving" class="btn-secondary text-xs whitespace-nowrap">{{ t('installation.downloadEntriesTemplate') }}</button>
           </div>
@@ -169,6 +171,7 @@
               </table>
             </div>
             <p v-if="!importEntriesValid" class="text-xs text-red-700">{{ t('installation.importEntriesInvalidHint') }}</p>
+            <p v-if="error" role="alert" class="rounded-lg bg-red-50 p-3 text-sm text-red-700">{{ error }}</p>
             <div class="flex flex-wrap gap-3">
               <button type="button" @click="saveImportedEntries" :disabled="saving || !importEntriesValid" class="btn-primary disabled:opacity-40">{{ t('installation.importEntriesSave') }}</button>
               <button type="button" @click="clearVisibleImports" :disabled="saving" class="btn-secondary">{{ t('common.cancel') }}</button>
@@ -184,7 +187,7 @@
             <label class="text-sm">{{ t('sales.date') }}<input v-model="entryForm.entry_date" name="entry_date" type="date" required class="input mt-1" /></label>
             <label v-if="['request', 'expense'].includes(entryForm.kind)" class="text-sm">{{ t('installation.category') }}<select v-model="entryForm.category" name="category" required class="input mt-1"><option value="material">{{ t('installation.material') }}</option><option value="service">{{ t('installation.service') }}</option></select></label>
             <label class="text-sm">{{ t('installation.quantityAdded') }}<input v-model.number="entryForm.quantity" name="quantity" type="number" min="0.001" max="1000000" step="0.001" :required="quantityKinds.includes(entryForm.kind) || (entryForm.kind === 'request' && requestRoute === 'purchase')" class="input mt-1" /></label>
-            <label v-if="financialKinds.includes(entryForm.kind)" class="text-sm">{{ t(entryForm.kind === 'stock' ? 'installation.stockValue' : 'ui.amount') }}<input v-model.number="entryForm.amount" name="amount" type="number" :min="entryForm.kind === 'stock' ? 0 : 0.01" max="9999999999999.99" step="0.01" required class="input mt-1" /></label>
+            <label v-if="financialKinds.includes(entryForm.kind)" class="text-sm">{{ t(entryForm.kind === 'stock' ? 'installation.stockValue' : 'ui.amount') }}<input v-model.number="entryForm.amount" name="amount" :readonly="entryForm.kind === 'stock' && entryStockChoice?.source === 'rma'" type="number" :min="entryForm.kind === 'stock' ? 0 : 0.01" max="9999999999999.99" step="0.01" required class="input mt-1" /></label>
             <label class="text-sm">{{ t('installation.reference') }}<input v-model="entryForm.reference" name="reference" :required="['purchase', 'stock'].includes(entryForm.kind) && !entryFiles.length" :placeholder="t('installation.referencePlaceholder')" maxlength="255" class="input mt-1" /></label>
             <div class="text-sm sm:col-span-2">
               <label class="block font-medium text-gray-700">{{ t('installation.receiptUpload') }}
@@ -199,6 +202,9 @@
               </div>
             </div>
           </div>
+          <div v-if="entryForm.kind === 'stock'" class="rounded-lg border border-indigo-100 bg-indigo-50/40 p-3">
+            <InstallationStockPicker :key="stockPickerKey" :base-url="base()" v-model="entryStockChoice" />
+          </div>
           <label class="block text-sm">{{ t('projectInvestment.progress.notes') }}<textarea v-model="entryForm.notes" name="notes" maxlength="5000" class="input mt-1" rows="2"></textarea></label>
           <p class="text-xs text-gray-500">{{ t(isRequestsTab ? 'installation.requestsHelp' : 'installation.entryHelp') }}</p>
           <p v-if="report.project.status === 'pending'" class="text-sm text-amber-700">{{ t('installation.approvalHelp') }}</p>
@@ -208,11 +214,23 @@
         <p v-else-if="!report.lines.length" class="card p-6">{{ t('installation.empty') }}</p>
         <div class="table-wrapper"><div class="card-header font-semibold">{{ t(isRequestsTab ? 'installation.requestHistory' : 'installation.history') }}</div><div class="overflow-x-auto">
           <table class="min-w-full text-sm"><thead class="table-header"><tr><th class="p-3 text-left">{{ t('sales.date') }}</th><th class="p-3 text-left">{{ t('installation.item') }}</th><th class="p-3 text-left">{{ t('installation.activity') }}</th><th class="p-3 text-right">{{ t('sales.quantity') }}</th><th class="p-3 text-right">{{ t('ui.amount') }}</th><th class="p-3 text-left">{{ t('installation.reference') }}</th><th class="p-3 text-left">{{ t('ui.recordedBy') }}</th><th class="p-3 text-left">{{ t('sales.actions') }}</th></tr></thead>
-            <tbody class="divide-y bg-white"><tr v-for="entry in visibleEntries" :key="entry.id" :class="entry.voided_at ? 'bg-gray-50 text-gray-400' : ''"><td class="p-3 whitespace-nowrap">{{ displayDate(entry.entry_date) }}</td><td class="p-3">{{ entry.line?.name }}</td><td class="p-3">{{ t(`installation.kinds.${entry.kind}`) }}<p v-if="entry.kind === 'request'" class="text-xs text-indigo-700">{{ t(entry.funding_route === 'purchase' ? 'projectFinance.viaPurchase' : 'projectFinance.viaExpense') }}</p><p v-if="entry.category" class="text-xs text-gray-500">{{ t(`installation.${entry.category}`) }}</p></td><td class="p-3 text-right">{{ number(entry.quantity) }}</td><td class="p-3 text-right whitespace-nowrap">{{ currency(entry.amount) }}</td><td class="p-3"><p>{{ entry.reference || '-' }}</p><div v-if="entry.files?.length" class="mt-1 flex flex-wrap gap-1.5"><button v-for="file in entry.files" :key="file.id" type="button" @click="openEntryAttachment(entry, file)" class="inline-flex items-center gap-1 rounded bg-indigo-50 px-2 py-0.5 text-xs font-medium text-indigo-700 hover:bg-indigo-100 hover:underline">ðŸ“Ž {{ file.name }}</button></div><label v-if="canWrite && !entry.voided_at && (entry.files?.length || 0) < 5" class="mt-1.5 inline-block cursor-pointer text-xs font-medium text-indigo-600 hover:underline">+ {{ t('installation.attachReceipt') }}<input type="file" multiple accept=".jpg,.jpeg,.png,.pdf" @change="attachFilesToExistingEntry(entry, $event)" :disabled="saving" class="hidden" /></label><p class="mt-1 text-xs whitespace-pre-wrap">{{ entry.notes }}</p></td><td class="p-3">{{ entry.user?.name || '-' }}</td><td class="p-3 min-w-48"><template v-if="entry.voided_at"><p>{{ t('installation.voided') }} Â· {{ entry.voider?.name }}</p><p class="text-xs whitespace-pre-wrap">{{ entry.void_reason }}</p></template><form v-else-if="canWrite" @submit.prevent="voidEntry(entry)" class="flex gap-2"><input v-model="voidReasons[entry.id]" required maxlength="5000" :aria-label="t('installation.voidReason')" :placeholder="t('installation.voidReason')" class="input text-xs" /><button :disabled="saving" class="text-red-600 text-xs">{{ t('installation.void') }}</button></form></td></tr><tr v-if="!visibleEntries.length"><td colspan="8" class="p-8 text-center text-gray-500">{{ t('installation.noEntries') }}</td></tr></tbody>
+            <tbody class="divide-y bg-white"><tr v-for="entry in visibleEntries" :key="entry.id" :class="entry.voided_at ? 'bg-gray-50 text-gray-400' : ''"><td class="p-3 whitespace-nowrap">{{ displayDate(entry.entry_date) }}</td><td class="p-3">{{ entry.line?.name }}</td><td class="p-3">{{ t(`installation.kinds.${entry.kind}`) }}<div v-if="entry.kind === 'stock'" class="mt-1 text-xs"><template v-if="entry.stock_issued_at"><p class="text-indigo-700">{{ entry.current_stock?.product?.title || entry.returned_item?.product?.title }}</p><p class="text-gray-500">{{ t(entry.returned_item_id ? 'installation.rmaStock' : 'installation.regularStock') }} · {{ entry.current_stock?.warehouse?.name || entry.returned_item?.serial_number || t('installation.stockIssued') }}</p></template><button v-else-if="canWrite && !entry.voided_at" type="button" @click="openStockPicker(entry)" class="font-medium text-indigo-600 hover:underline">{{ t('installation.chooseStock') }}</button></div><p v-if="entry.kind === 'request'" class="text-xs text-indigo-700">{{ t(entry.funding_route === 'purchase' ? 'projectFinance.viaPurchase' : 'projectFinance.viaExpense') }}</p><p v-if="entry.category" class="text-xs text-gray-500">{{ t(`installation.${entry.category}`) }}</p></td><td class="p-3 text-right">{{ number(entry.quantity) }}</td><td class="p-3 text-right whitespace-nowrap">{{ currency(entry.amount) }}</td><td class="p-3"><p>{{ entry.reference || '-' }}</p><div v-if="entry.files?.length" class="mt-1 flex flex-wrap gap-1.5"><button v-for="file in entry.files" :key="file.id" type="button" @click="openEntryAttachment(entry, file)" class="inline-flex items-center gap-1 rounded bg-indigo-50 px-2 py-0.5 text-xs font-medium text-indigo-700 hover:bg-indigo-100 hover:underline">ðŸ“Ž {{ file.name }}</button></div><label v-if="canWrite && !entry.voided_at && (entry.files?.length || 0) < 5" class="mt-1.5 inline-block cursor-pointer text-xs font-medium text-indigo-600 hover:underline">+ {{ t('installation.attachReceipt') }}<input type="file" multiple accept=".jpg,.jpeg,.png,.pdf" @change="attachFilesToExistingEntry(entry, $event)" :disabled="saving" class="hidden" /></label><p class="mt-1 text-xs whitespace-pre-wrap">{{ entry.notes }}</p></td><td class="p-3">{{ entry.user?.name || '-' }}</td><td class="p-3 min-w-48"><template v-if="entry.voided_at"><p>{{ t('installation.voided') }} Â· {{ entry.voider?.name }}</p><p class="text-xs whitespace-pre-wrap">{{ entry.void_reason }}</p></template><form v-else-if="canWrite && !entry.adjustment_id && !report.entries.some(row => row.adjustment_source_id === entry.id)" @submit.prevent="voidEntry(entry)" class="flex gap-2"><input v-model="voidReasons[entry.id]" required maxlength="5000" :aria-label="t('installation.voidReason')" :placeholder="t('installation.voidReason')" class="input text-xs" /><button :disabled="saving" class="text-red-600 text-xs">{{ t('installation.void') }}</button></form></td></tr><tr v-if="!visibleEntries.length"><td colspan="8" class="p-8 text-center text-gray-500">{{ t('installation.noEntries') }}</td></tr></tbody>
           </table>
         </div></div>
       </div>
     </template>
+    <div v-if="stockEntry" class="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-slate-900/40 p-4" @click.self="stockEntry = null" @keydown.esc="stockEntry = null">
+      <form @submit.prevent="assignEntryStock" role="dialog" aria-modal="true" aria-labelledby="stock-source-title" class="w-full max-w-xl rounded-xl bg-white p-6 space-y-4 shadow-xl">
+        <h3 id="stock-source-title" class="font-semibold">{{ t('installation.chooseStock') }}</h3>
+        <p class="text-sm text-slate-600">{{ stockEntry.line?.name }} · {{ number(stockEntry.quantity) }} {{ stockEntry.line?.unit }}</p>
+        <InstallationStockPicker :base-url="base()" v-model="existingStockChoice" />
+        <p v-if="error" role="alert" class="text-sm text-red-700">{{ error }}</p>
+        <div class="flex justify-end gap-3">
+          <button type="button" @click="stockEntry = null" :disabled="saving" class="btn-secondary">{{ t('common.cancel') }}</button>
+          <button :disabled="saving || !existingStockChoice" class="btn-primary disabled:opacity-40">{{ t('common.save') }}</button>
+        </div>
+      </form>
+    </div>
   </div>
 </template>
 
@@ -223,9 +241,23 @@ import { useI18n } from 'vue-i18n';
 import api from '../../services/api';
 import { useAuthStore } from '../../stores/auth';
 import { displayDate, uiLocale } from '../../utils/uiText';
+import InstallationStockPicker from '../../components/InstallationStockPicker.vue';
+import InstallationAdjustments from '../../components/InstallationAdjustments.vue';
 
 const route = useRoute(), { t } = useI18n(), auth = useAuthStore();
 const report = ref(null), loading = ref(true), saving = ref(false), error = ref(''), success = ref('');
+const entryStockChoice = ref(null), stockEntry = ref(null), existingStockChoice = ref(null);
+const stockPickerKey = ref(0);
+const openStockPicker = entry => { error.value = ''; existingStockChoice.value = null; stockEntry.value = entry; };
+const assignEntryStock = () => mutate(async () => {
+  if (!existingStockChoice.value) throw new Error(t('installation.chooseStock'));
+  await api.post(`${base()}/entries/${stockEntry.value.id}/stock-source`, {
+    current_stock_id: existingStockChoice.value.current_stock_id,
+    returned_item_id: existingStockChoice.value.returned_item_id,
+  });
+  stockEntry.value = null;
+});
+watch(entryStockChoice, choice => { if (choice?.source === 'rma') entryForm.value.amount = 0; });
 const activeTab = ref(route.query.tab === 'requests' ? 'requests' : 'report'), editingLine = ref(null), voidReasons = ref({});
 const requestRoute = ref('expense');
 const weights = ref({ delivery: 30, installation: 50, testing: 20 });
@@ -440,6 +472,11 @@ const removeEntryFile = idx => {
 };
 const saveEntry = () => mutate(async () => {
   const data = { ...entryForm.value };
+  if (data.kind === 'stock') {
+    if (!entryStockChoice.value) throw new Error(t('installation.chooseStock'));
+    data.current_stock_id = entryStockChoice.value.current_stock_id;
+    data.returned_item_id = entryStockChoice.value.returned_item_id;
+  }
   if (data.kind === 'request') data.funding_route = requestRoute.value;
   if (!quantityKinds.includes(data.kind) && (data.quantity === '' || data.quantity == null)) delete data.quantity;
   if (!financialKinds.includes(data.kind)) delete data.amount;
@@ -456,6 +493,8 @@ const saveEntry = () => mutate(async () => {
   entryFiles.value = [];
   if (entryFileInput.value) entryFileInput.value.value = '';
   entryForm.value = { ...blankEntry(), installation_budget_line_id: data.installation_budget_line_id, kind: data.kind };
+  entryStockChoice.value = null;
+  ++stockPickerKey.value;
 });
 const attachFilesToExistingEntry = async (entry, event) => {
   const valid = validateReceiptFiles(event.target.files);

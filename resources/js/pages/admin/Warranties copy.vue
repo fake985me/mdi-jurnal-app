@@ -622,8 +622,11 @@ const warrantyInfo = (sale, item) => {
   }
 
   const warranty = (sale.warranties || []).find(record => Number(record.product_id) === Number(item.product_id))
+  if (!warranty || warranty.status === 'pending') {
+    return { active: false, label: uiText('Menunggu aktivasi'), months: 12, startDate: null, endDate: null }
+  }
   const months = Math.trunc(Number(warranty?.warranty_period_months ?? item.product?.warranty_period_months ?? 12))
-  const startDate = purchaseDate(sale)
+  const startDate = warranty.start_date || purchaseDate(sale)
 
   if (!startDate || months <= 0) {
     return { active: false, label: months <= 0 ? 'Tanpa garansi' : uiText("Tanggal pembelian tidak tersedia"), months, startDate: null, endDate: null }
@@ -634,10 +637,11 @@ const warrantyInfo = (sale, item) => {
   const targetYear = year + Math.floor(targetMonth / 12)
   const normalizedMonth = targetMonth % 12
   const lastDay = new Date(targetYear, normalizedMonth + 1, 0).getDate()
-  const endDate = `${targetYear}-${String(normalizedMonth + 1).padStart(2, '0')}-${String(Math.min(day, lastDay)).padStart(2, '0')}`
+  const endDate = warranty.end_date?.slice(0, 10) || `${targetYear}-${String(normalizedMonth + 1).padStart(2, '0')}-${String(Math.min(day, lastDay)).padStart(2, '0')}`
   const today = new Date()
   const todayDate = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`
-  const active = sale.status !== 'cancelled' && endDate >= todayDate
+  const active = sale.status !== 'cancelled' && !['void', 'expired'].includes(warranty.status)
+    && startDate.slice(0, 10) <= todayDate && endDate >= todayDate
 
   const label = sale.status === 'cancelled'
     ? 'Transaksi dibatalkan'
@@ -690,7 +694,7 @@ const debouncedLoad = () => {
   debounceTimer = setTimeout(() => loadWarranties(), 300);
 };
 
-const editWarranty = (id) => router.push({ name: 'WarrantyEdit', params: { id } });
+const editWarranty = (sale) => router.push({ name: 'WarrantyBatchEdit', query: { sale_id: sale.id } });
 
 const deleteWarranty = async (id) => {
   if (!confirm(uiText("Hapus garansi ini?"))) return;

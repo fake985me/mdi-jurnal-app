@@ -165,6 +165,12 @@ const routes = [
                 component: () => import("../pages/admin/WarrantyCreate.vue"),
             },
             {
+                path: "warranties/batch-edit",
+                name: "WarrantyBatchEdit",
+                component: () => import("../pages/admin/WarrantyCreate.vue"),
+                meta: { title: 'Edit Warranties' },
+            },
+            {
                 path: "warranties/:id/edit",
                 name: "WarrantyEdit",
                 component: () => import("../pages/admin/WarrantyCreate.vue"),

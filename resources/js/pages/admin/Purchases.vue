@@ -91,6 +91,12 @@
                 <th class="cell text-left">{{ $t('purchasePage.number') }}</th>
                 <th class="cell text-left">{{ $t('purchasePage.type') }}</th>
                 <th class="cell text-left">{{ $t('ui.supplier') }}</th>
+                <th class="cell text-left">
+                  <div class="flex justify-between gap-6">
+                    <span>{{ $t('sales.product') }}</span>
+                    <span>{{ $t('sales.quantity') }}</span>
+                  </div>
+                </th>
                 <th class="cell text-left">{{ $t('projectInvestment.materials.status') }}</th>
                 <th class="cell text-left">{{ $t('nav.warehouses') }}</th>
                 <th class="cell text-right">{{ $t('sales.total') }}</th>
@@ -114,6 +120,15 @@
                 <td class="cell">
                   <p class="font-medium text-slate-800">{{ purchase.supplier?.company || purchase.supplier?.name || purchase.supplier_name }}</p>
                   <p class="mt-1 text-xs text-slate-400">{{ purchase.supplier?.phone || purchase.supplier_phone }}</p>
+                </td>
+                <td class="cell">
+                  <ul v-if="purchase.items?.length" class="min-w-64 space-y-2">
+                    <li v-for="item in purchase.items" :key="item.id" class="flex items-start justify-between gap-6">
+                      <span class="max-w-64 whitespace-normal break-words text-slate-800">{{ item.product?.title || item.product?.name || item.description || '—' }}</span>
+                      <span class="shrink-0 text-right tabular-nums text-slate-600">{{ item.quantity }} {{ item.unit || '' }}</span>
+                    </li>
+                  </ul>
+                  <span v-else class="text-slate-400">—</span>
                 </td>
                 <td class="cell">
                   <span :class="statusClass(purchase)" class="inline-flex rounded-full px-2.5 py-1 text-xs font-medium">{{ statusLabel(purchase) }}</span>

@@ -6,13 +6,37 @@ use App\Http\Controllers\Controller;
 use App\Models\Warranty;
 use App\Models\Sale;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Validator;
+use Illuminate\Support\Facades\DB;
 
 class WarrantyController extends Controller
 {
+    private function period(Request $request, ?Warranty $warranty = null): array
+    {
+        $data = array_merge([
+            'status' => $warranty?->status ?? 'pending',
+            'start_date' => $warranty?->start_date?->toDateString(),
+            'end_date' => $warranty?->end_date?->toDateString(),
+        ], $request->only(['status', 'start_date', 'end_date']));
+        if (!$request->has('end_date') && $request->has('start_date')) $data['end_date'] = null;
+        // Validate the start before computing the default anniversary.
+        Validator::make($data, [
+            'status' => 'required|in:pending,active,expired,claimed',
+            'start_date' => 'required_if:status,active,expired,claimed|nullable|date',
+        ])->validate();
+        if ($data['start_date'] && !$data['end_date']) {
+            $data['end_date'] = Carbon::parse($data['start_date'])->addYearNoOverflow()->toDateString();
+        }
+        Validator::make($data, ['end_date' => 'nullable|date|after:start_date'])->validate();
+        abort_if($data['end_date'] && !$data['start_date'], 422, 'Isi tanggal mulai garansi.');
+        return $data + ['warranty_period_months' => 12];
+    }
+
     public function index(Request $request)
     {
         try {
-            $query = Warranty::with(['sale.customer', 'product']);
+            $query = Warranty::with(['sale.customer', 'product', 'installationEntry.project']);
 
             // Filter by status
             if ($request->has('status') && !empty($request->status)) {
@@ -30,6 +54,9 @@ class WarrantyController extends Controller
                       })
                       ->orWhereHas('product', function($pq) use ($search) {
                           $pq->where('title', 'like', "%{$search}%");
+                      })
+                      ->orWhereHas('installationEntry.project', function ($pq) use ($search) {
+                          $pq->where('project_code', 'like', "%{$search}%")->orWhere('project_name', 'like', "%{$search}%");
                       });
                 });
             }
@@ -58,14 +85,11 @@ class WarrantyController extends Controller
             'product_id' => 'required|exists:products,id',
             'warranty_code' => 'required|unique:warranties,warranty_code',
             'serial_number' => 'nullable|string|max:255',
-            'start_date' => 'required|date',
-            'end_date' => 'required|date|after:start_date',
-            'status' => 'required|in:active,expired,claimed',
             'notes' => 'nullable|string',
         ]);
 
         $warranty = Warranty::create([
-            ...$validated,
+            ...$validated, ...$this->period($request),
             'user_id' => auth()->id(),
         ]);
 
@@ -76,16 +100,14 @@ class WarrantyController extends Controller
     {
         $validated = $request->validate([
             'sale_id' => 'required|exists:sales,id',
-            'start_date' => 'required|date',
-            'end_date' => 'required|date|after:start_date',
-            'status' => 'required|in:active,expired,claimed',
             'notes' => 'nullable|string',
             'items' => 'required|array|min:1',
             'items.*.product_id' => 'required|exists:products,id',
             'items.*.serial_number' => 'nullable|string|max:255',
         ]);
 
-        $warranties = \Illuminate\Support\Facades\DB::transaction(function () use ($validated) {
+        $period = $this->period($request);
+        $warranties = \Illuminate\Support\Facades\DB::transaction(function () use ($validated, $period) {
             $created = [];
             foreach ($validated['items'] as $item) {
                 $created[] = Warranty::create([
@@ -93,9 +115,7 @@ class WarrantyController extends Controller
                     'sale_id' => $validated['sale_id'],
                     'product_id' => $item['product_id'],
                     'serial_number' => $item['serial_number'] ?? null,
-                    'start_date' => $validated['start_date'],
-                    'end_date' => $validated['end_date'],
-                    'status' => $validated['status'],
+                    ...$period,
                     'notes' => $validated['notes'] ?? null,
                     'user_id' => auth()->id(),
                 ]);
@@ -111,30 +131,66 @@ class WarrantyController extends Controller
 
     public function show($id)
     {
-        $warranty = Warranty::with(['sale.invoice', 'sale.delivery', 'sale.customer', 'product'])->findOrFail($id);
+        $warranty = Warranty::with(['sale.invoice', 'sale.delivery', 'sale.customer', 'product', 'installationEntry.project'])->findOrFail($id);
         $warranty->setAttribute('coverage_end_date', $warranty->coverageEndDate(
             $warranty->sale?->invoice?->invoice_date ?? $warranty->sale?->sale_date
         )?->toDateString());
         $warranty->setAttribute('tracking_number', $warranty->sale?->delivery?->tracking_number
-            ?: \App\Models\DeliveryFulfillment::where('request_key', 'sale-'.$warranty->sale_id)->value('tracking_number'));
+            ?: \App\Models\DeliveryFulfillment::where('request_key', $warranty->installation_entry_id
+                ? 'installation-'.$warranty->installation_entry_id : 'sale-'.$warranty->sale_id)->value('tracking_number'));
         return response()->json($warranty);
+    }
+
+    public function batchEdit(Request $request)
+    {
+        $data = $request->validate([
+            'sale_id' => 'nullable|integer|exists:sales,id',
+            'project_id' => 'nullable|integer|exists:project_investments,id',
+        ]);
+        abort_unless(!empty($data['sale_id']) || !empty($data['project_id']), 422, 'Pilih faktur atau proyek garansi.');
+        $query = Warranty::with(['product', 'sale', 'installationEntry.project'])->where('status', '!=', 'void');
+        if (!empty($data['sale_id'])) $query->where('sale_id', $data['sale_id']);
+        else $query->whereHas('installationEntry', fn ($q) => $q->where('project_investment_id', $data['project_id']));
+        $rows = $query->orderBy('product_id')->orderBy('serial_number')->limit(1001)->get();
+        abort_if($rows->count() > 1000, 422, 'Maksimal 1000 garansi per perubahan.');
+        return response()->json(['data' => $rows]);
+    }
+
+    public function batchUpdate(Request $request)
+    {
+        $data = $request->validate([
+            'ids' => 'required|array|min:1|max:1000',
+            'ids.*' => 'required|integer|distinct|min:1',
+            'status' => 'required|in:pending,active,expired,claimed',
+        ]);
+        return DB::transaction(function () use ($request, $data) {
+            $rows = Warranty::whereIn('id', $data['ids'])->orderBy('id')->lockForUpdate()->get();
+            abort_if($rows->count() !== count($data['ids']) || $rows->contains(fn ($row) => $row->status === 'void'),
+                422, 'Sebagian garansi tidak tersedia atau dibatalkan. Muat ulang daftar garansi.');
+            foreach ($rows as $row) $row->update($this->period($request, $row));
+            return response()->json(['count' => $rows->count()]);
+        });
     }
 
     public function update(Request $request, $id)
     {
         $warranty = Warranty::findOrFail($id);
+        if ($warranty->installation_entry_id) {
+            foreach (['sale_id', 'product_id', 'serial_number'] as $field) {
+                abort_if($request->has($field) && (string) $request->input($field) !== (string) $warranty->$field,
+                    422, 'Produk dan SN mengikuti pengiriman proyek asal.');
+            }
+            abort_if($warranty->status === 'void', 422, 'Sumber garansi dibatalkan. Perbaiki dari pengiriman proyek asal.');
+        }
 
         $validated = $request->validate([
-            'sale_id' => 'sometimes|required|exists:sales,id',
+            'sale_id' => 'nullable|exists:sales,id',
             'product_id' => 'sometimes|required|exists:products,id',
             'serial_number' => 'nullable|string|max:255',
-            'start_date' => 'sometimes|required|date',
-            'end_date' => 'sometimes|required|date|after:start_date',
-            'status' => 'required|in:active,expired,claimed',
             'notes' => 'nullable|string',
         ]);
 
-        $warranty->update($validated);
+        $warranty->update($validated + $this->period($request, $warranty));
 
         return response()->json($warranty->load(['sale', 'product']));
     }
@@ -142,6 +198,7 @@ class WarrantyController extends Controller
     public function destroy($id)
     {
         $warranty = Warranty::findOrFail($id);
+        abort_if($warranty->installation_entry_id, 422, 'Garansi proyek wajib tersimpan. Batalkan aktivitas dari proyek asal.');
         $warranty->delete();
 
         return response()->json(['message' => 'Warranty deleted successfully']);

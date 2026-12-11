@@ -279,6 +279,7 @@
           <p v-else class="text-center text-gray-500 py-4">{{ $t('ui.noPaymentsRecorded') }}</p>
         </div>
 
+        <ProjectMaterialStocks :stocks="selectedWarehouse?.project_material_stocks || []" :warehouse-name="selectedWarehouse?.name || ''" />
         <!-- Product Stocks Section -->
         <div class="border-t pt-4 mt-4">
           <div class="flex justify-between items-center mb-4">
@@ -494,6 +495,7 @@
           <p v-else class="text-center text-gray-500 py-4">{{ $t('ui.noLocationsDefined') }}</p>
         </div>
 
+        <ProjectMaterialStocks :stocks="selectedWarehouse?.project_material_stocks || []" :warehouse-name="selectedWarehouse?.name || ''" />
         <!-- Product Stocks Section -->
         <div class="border-t pt-4 mt-4">
           <div class="flex justify-between items-center mb-4">
@@ -656,6 +658,7 @@
 </template>
 
 <script setup>
+import ProjectMaterialStocks from '../../components/ProjectMaterialStocks.vue';
 import { uiText, uiLocale } from '../../utils/uiText';
 
 import { ref, computed, onMounted, onBeforeUnmount } from 'vue';

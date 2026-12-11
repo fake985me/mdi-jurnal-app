@@ -89,7 +89,7 @@
               <td class="px-6 py-4 text-right text-sm">
                 <button @click="printNote(delivery.id)" :disabled="!!printingNote" class="mr-4 font-medium text-blue-600 hover:text-blue-800 disabled:opacity-50">{{ $t(printingNote === delivery.id ? 'deliveryNote.loading' : 'deliveryNote.print') }}</button>
                 <button v-if="canInspectRma" @click="openStatusModal(delivery)" :disabled="!!openingStatus" class="mr-4 font-medium text-indigo-600 hover:text-indigo-800 disabled:opacity-50">{{ $t(openingStatus === delivery.id ? 'common.loading' : 'projectInvestment.materials.status') }}</button>
-                <button @click="openSerialPage(delivery)" :disabled="!delivery.id.startsWith('shipment-') && !delivery.id.startsWith('transfer-') && !delivery.delivery_id && !delivery.id.startsWith('rma-') && !delivery.id.startsWith('rmagroup-') && !delivery.id.startsWith('lending-')" class="font-medium text-purple-600 hover:text-purple-800 disabled:opacity-50 disabled:cursor-not-allowed">{{ $t(delivery.id.startsWith('shipment-') ? 'deliveryGroup.open' : 'ui.serialNumber') }}</button>
+                <button @click="openSerialPage(delivery)" :disabled="!delivery.id.startsWith('shipment-') && !delivery.id.startsWith('transfer-') && !delivery.id.startsWith('installation-') && !delivery.delivery_id && !delivery.id.startsWith('rma-') && !delivery.id.startsWith('rmagroup-') && !delivery.id.startsWith('lending-')" class="font-medium text-purple-600 hover:text-purple-800 disabled:opacity-50 disabled:cursor-not-allowed">{{ $t(delivery.id.startsWith('shipment-') ? 'deliveryGroup.open' : 'ui.serialNumber') }}</button>
               </td>
             </tr>
           </tbody>

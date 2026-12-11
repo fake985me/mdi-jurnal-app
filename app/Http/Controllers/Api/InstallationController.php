@@ -25,6 +25,45 @@ class InstallationController extends Controller
         return response()->json($service->report($this->project($id)));
     }
 
+    public function stockOptions(Request $request, int $id)
+    {
+        $this->project($id);
+        $data = $request->validate(['source' => 'required|in:regular,rma', 'search' => 'nullable|string|max:255']);
+        $search = $data['search'] ?? '';
+        $query = $data['source'] === 'regular'
+            ? \App\Models\CurrentStock::with(['product', 'warehouse'])->where('quantity', '>', 0)->whereNotNull('warehouse_id')
+            : \App\Models\ReturnedItem::with('product')->whereIn('condition', ['working', 'limited'])->where('available_quantity', '>', 0);
+        $query->whereHas('product', function ($q) use ($search) {
+            $q->where(fn ($q) => $q->where('is_asset', false)->orWhereNull('is_asset'));
+            if ($search !== '') $q->where(fn ($q) => $q->where('title', 'like', "%{$search}%")->orWhere('sku', 'like', "%{$search}%"));
+        });
+        return response()->json($query->orderBy('id')->limit(100)->get()->map(fn ($stock) => [
+            'id' => $stock->id, 'name' => $stock->product->title, 'sku' => $stock->product->sku,
+            'quantity' => $data['source'] === 'regular' ? $stock->quantity : $stock->available_quantity,
+            'warehouse' => $data['source'] === 'regular' ? $stock->warehouse?->name : null,
+            'condition' => $data['source'] === 'rma' ? $stock->condition : null,
+            'serial_number' => $data['source'] === 'rma' ? $stock->serial_number : null,
+        ]));
+    }
+
+    private function stockSourceRules(): array
+    {
+        return ['current_stock_id' => 'nullable|integer|exists:current_stocks,id', 'returned_item_id' => 'nullable|integer|exists:returned_items,id'];
+    }
+
+    public function assignStock(Request $request, int $id, int $entryId)
+    {
+        $data = $request->validate($this->stockSourceRules());
+        abort_unless(!empty($data['current_stock_id']) || !empty($data['returned_item_id']), 422, 'Pilih sumber stok.');
+        return DB::transaction(function () use ($id, $entryId, $data) {
+            $project = $this->project($id, true);
+            abort_unless(in_array($project->status, ['approved', 'active'], true), 422, 'Approve the project before issuing stock.');
+            $entry = InstallationEntry::where('project_investment_id', $id)->lockForUpdate()->findOrFail($entryId);
+            app(\App\Services\InstallationStockService::class)->issue($entry, $data);
+            return response()->json($entry);
+        }, 3);
+    }
+
     public function saveLine(Request $request, int $id, ?int $lineId = null)
     {
         $data = $request->validate($this->lineRules());
@@ -34,6 +73,7 @@ class InstallationController extends Controller
             $line = $lineId ? InstallationBudgetLine::where('project_investment_id', $id)->findOrFail($lineId) : new InstallationBudgetLine(['project_investment_id' => $id]);
             app(\App\Services\InstallationProgressService::class)->validateSource($id, $data, $lineId);
             abort_if($line->exists && $line->entries()->exists(), 422, 'Budget rows with a transaction history cannot be edited.');
+            abort_if($line->exists && Schema::hasTable('installation_adjustments') && $line->adjustments()->exists(), 422, 'Gunakan revisi RAB untuk mempertahankan riwayat penyesuaian.');
             $line->fill($data)->save();
             return response()->json($line, $lineId ? 200 : 201);
         }, 3);
@@ -88,6 +128,7 @@ class InstallationController extends Controller
             $this->project($id, true);
             $line = InstallationBudgetLine::where('project_investment_id', $id)->findOrFail($lineId);
             abort_if($line->entries()->exists(), 422, 'Budget rows with a transaction history cannot be deleted.');
+            abort_if(Schema::hasTable('installation_adjustments') && $line->adjustments()->exists(), 422, 'Baris RAB memiliki riwayat penyesuaian dan tidak dapat dihapus.');
             $line->delete();
             return response()->json(['message' => 'Budget row deleted.']);
         }, 3);
@@ -163,7 +204,7 @@ class InstallationController extends Controller
 
     public function storeEntry(Request $request, int $id)
     {
-        $rules = $this->entryRules() + [
+        $rules = $this->entryRules() + $this->stockSourceRules() + [
             'attachments' => 'nullable|array|max:5',
             'attachments.*' => 'file|mimes:jpg,jpeg,png,pdf|max:20480',
         ];
@@ -202,6 +243,7 @@ class InstallationController extends Controller
                 }
                 $entry = InstallationEntry::create($attributes);
                 $this->validateQuantities($line);
+                app(\App\Services\InstallationStockService::class)->issue($entry, $data);
                 app(\App\Services\ProjectFundingExpenseService::class)->createForRequest($entry);
                 return response()->json($entry, 201);
             }, 3);
@@ -305,16 +347,22 @@ class InstallationController extends Controller
         $data = $request->validate(['reason' => 'required|string|max:5000']);
         return DB::transaction(function () use ($request, $id, $entryId, $data) {
             $this->project($id, true);
-            $entry = InstallationEntry::where('project_investment_id', $id)->findOrFail($entryId);
+            $entry = InstallationEntry::where('project_investment_id', $id)->lockForUpdate()->findOrFail($entryId);
             abort_if($entry->voided_at, 422, 'This entry has already been voided.');
-            abort_if(in_array($entry->kind, ['request', 'purchase'], true) && \App\Models\DeliveryFulfillment::where('request_key', 'installation-'.$entry->id)
+            if (Schema::hasColumn('installation_entries', 'adjustment_id')) {
+                abort_if($entry->adjustment_id || InstallationEntry::where('adjustment_source_id', $entry->id)->exists(),
+                    422, 'Aktivitas sudah memiliki penyesuaian. Riwayat asal dan penyesuaian harus dipertahankan.');
+            }
+            abort_if(in_array($entry->kind, ['request', 'purchase', 'stock'], true) && \App\Models\DeliveryFulfillment::where('request_key', 'installation-'.$entry->id)
                 ->whereIn('status', ['shipped', 'in_transit', 'delivered'])->exists(), 422, 'Aktivitas sudah dipakai pengiriman berjalan atau diterima.');
-            if (in_array($entry->kind, ['request', 'purchase'], true) && Schema::hasTable('delivery_group_members')) {
+            if (in_array($entry->kind, ['request', 'purchase', 'stock'], true) && Schema::hasTable('delivery_group_members')) {
                 abort_if(\App\Models\DeliveryGroupMember::where('request_key', 'installation-'.$entry->id)->whereNull('released_at')->exists(),
                     422, 'Lepaskan dokumen dari gabungan pengiriman sebelum membatalkan aktivitas.');
             }
             app(\App\Services\ProjectFundingExpenseService::class)->cancelForRequest($entry);
+            app(\App\Services\InstallationStockService::class)->restore($entry);
             $entry->update(['voided_at' => now(), 'void_reason' => $data['reason'], 'voided_by' => $request->user()->id]);
+            if ($entry->serial_numbers) app(\App\Services\InstallationWarrantyService::class)->sync($entry);
             $this->validateQuantities($entry->line);
             return response()->json($entry);
         }, 3);
@@ -327,7 +375,19 @@ class InstallationController extends Controller
         $epsilon = 0.00001;
         if ($delivered > $line->quantity + $epsilon || $installed > $line->quantity + $epsilon || $tested > $installed + $epsilon ||
             ($line->material_cost > 0 && ($delivered > $available + $epsilon || $installed > $delivered + $epsilon))) {
-            throw ValidationException::withMessages(['quantity' => 'Quantities must follow available material → delivered → installed → tested, within the RAB volume.']);
+            $format = fn ($value) => rtrim(rtrim(number_format((float) $value, 3, '.', ''), '0'), '.');
+            $details = [];
+            if ($delivered > $line->quantity + $epsilon) $details[] = 'total penerimaan '.$format($delivered).' melebihi volume RAB '.$format($line->quantity);
+            if ($installed > $line->quantity + $epsilon) $details[] = 'total pemasangan '.$format($installed).' melebihi volume RAB '.$format($line->quantity);
+            if ($tested > $installed + $epsilon) $details[] = 'total pengujian '.$format($tested).' melebihi pemasangan '.$format($installed);
+            if ($line->material_cost > 0 && $delivered > $available + $epsilon) $details[] = 'total penerimaan '.$format($delivered).' melebihi material tersedia '.$format($available);
+            if ($line->material_cost > 0 && $installed > $delivered + $epsilon) $details[] = 'total pemasangan '.$format($installed).' melebihi penerimaan '.$format($delivered);
+            $message = $line->name.' ('.$line->unit.'): '.implode('; ', $details).'.';
+            if ($delivered > min((float) $line->quantity, $available) + $epsilon && $line->entries()->where('kind', 'delivery')
+                ->whereNull('voided_at')->where('reference', 'like', 'DN-INSTALLATION-%')->exists()) {
+                $message .= ' Penerimaan dari pengiriman sudah tercatat otomatis. Jangan impor ulang aktivitas delivery untuk barang yang sama.';
+            }
+            throw ValidationException::withMessages(['quantity' => $message]);
         }
     }
 }

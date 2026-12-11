@@ -53,7 +53,7 @@ class DeliveryNoteService
             'transfer' => StockTransfer::with(['product', 'fromWarehouse', 'toWarehouse', 'projectItem.project'])->findOrFail($id),
             'stock' => StockTransaction::with('product')->findOrFail($id),
             'material' => ProjectMaterial::with('project')->findOrFail($id),
-            'installation' => InstallationEntry::with(['project', 'line'])->findOrFail($id),
+            'installation' => InstallationEntry::with(['project', 'line', 'currentStock.product', 'returnedItem.product', 'serialProduct'])->findOrFail($id),
         };
         if ($type === 'installation') app(InstallationShipmentService::class)->validateRequest($source);
         if (in_array($type, ['sale', 'material'], true) && $source->project_investment_id
@@ -109,14 +109,22 @@ class DeliveryNoteService
             }
             if (count($rows) < $source->quantity) $rows[] = $row($source->product, $source->quantity - count($rows), null, null, $source->product_id);
         } elseif ($type === 'installation') {
-            $rows = [['product_id' => null, 'product' => $source->line->name, 'sku' => null, 'description' => $source->line->unit,
-                'quantity' => (float) $source->quantity, 'serial' => null]];
+            $product = $source->currentStock?->product ?? $source->returnedItem?->product ?? $source->serialProduct;
+            $serials = $source->serial_numbers ?? ($source->returnedItem?->serial_number ? [$source->returnedItem->serial_number] : []);
+            $base = ['product_id' => $product?->id, 'product' => $product?->title ?? $source->line->name,
+                'sku' => $product?->sku, 'description' => $source->line->unit,
+            ];
+            $rows = collect($serials)->map(fn ($serial, $index) => $base + ['quantity' => 1, 'serial' => $serial,
+                'product_number' => $source->product_numbers[$index] ?? null, ...($source->serial_packing[$index] ?? [])])->all();
+            $remaining = (float) $source->quantity - count($serials);
+            if ($remaining > 0) $rows[] = $base + ['quantity' => $remaining, 'serial' => null];
         } elseif ($type === 'material') {
             $rows = [['product_id' => null, 'product' => $source->name, 'sku' => null, 'description' => $source->specification, 'quantity' => $source->quantity_planned, 'serial' => null]];
         } elseif (in_array($type, ['rma', 'transfer'], true)) {
             $serials = collect($source->serial_numbers ?? [])->filter(fn ($serial) => trim((string) $serial) !== '')->values();
             $rows = $serials->map(fn ($serial, $index) => $row($source->product, 1, $serial, null, $source->product_id) + [
-                'product_number' => $type === 'rma' ? ($source->product_numbers[$index] ?? null) : null,
+                'product_number' => $source->product_numbers[$index] ?? null,
+                ...($type === 'transfer' ? ($source->serial_packing[$index] ?? []) : []),
             ])->all();
             $remaining = max(0, $source->quantity - $serials->count());
             if ($remaining > 0) $rows[] = $row($source->product, $remaining, null, null, $source->product_id);

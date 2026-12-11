@@ -306,10 +306,11 @@
               <tr v-if="expanded[sale.id]" class="bg-white">
                 <td colspan="13" class="px-0 py-0">
                   <div class="p-4 bg-indigo-50/30">
-                    <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
-                      <div class="border border-slate-200 rounded-xl bg-white p-3">
+                    <div class="grid grid-cols-1 md:grid-cols-3 items-start gap-4">
+                      <div class="min-w-0 border border-slate-200 rounded-xl bg-white p-3">
                         <div class="text-xs uppercase text-slate-500 font-bold mb-2">{{ $t('ui.orderedProducts') }}</div>
-                        <div v-for="group in saleItemGroups(sale)" :key="group.kind" class="mt-3">
+                        <PaginatedItems :items="sale.items || []" v-slot="{ items }">
+                        <div v-for="group in saleItemGroups(sale, items)" :key="group.kind" class="mt-3">
                           <h4 class="mb-2 text-xs font-semibold text-slate-500">{{ $t(`saleItemGroups.${group.kind}`) }}</h4>
                           <ul class="space-y-1 text-sm">
                           <li v-for="item in group.items" :key="item.id"
@@ -321,6 +322,7 @@
                           </li>
                           </ul>
                         </div>
+                        </PaginatedItems>
                         <p v-if="!sale.items?.length" class="text-sm text-slate-400">{{ $t('ui.noItems') }}</p>
                       </div>
                       <div class="border border-slate-200 rounded-xl bg-white p-3">
@@ -407,6 +409,7 @@ import { useRouter } from 'vue-router'
 import * as XLSX from 'xlsx'
 import api from '../../services/api'
 import { useAuthStore } from '../../stores/auth'
+import PaginatedItems from '../../components/PaginatedItems.vue'
 
 const router = useRouter()
 const auth = useAuthStore()
@@ -541,7 +544,7 @@ const formatDate = (d) => {
 }
 const formatInt = (n) => Number(n || 0).toLocaleString(uiLocale())
 const taxDisplayName = (code) => { const names = { ppn: 'PPN', pph23: 'PPh 23' }; return names[code] || (code ? code.toUpperCase() : '') }
-const saleItemGroups = sale => ['goods', 'service'].map(kind => ({ kind, items: (sale.items || []).filter(item => (item.item_type || (sale.sale_kind === 'service' ? 'service' : 'goods')) === kind) })).filter(group => group.items.length);
+const saleItemGroups = (sale, items) => ['goods', 'service'].map(kind => ({ kind, items: items.filter(item => (item.item_type || (sale.sale_kind === 'service' ? 'service' : 'goods')) === kind) })).filter(group => group.items.length);
 const capitalize = (s) => s ? s.charAt(0).toUpperCase() + s.slice(1) : ''
 
 const avatarColors = ['bg-rose-500', 'bg-violet-600', 'bg-emerald-500', 'bg-cyan-600', 'bg-sky-600', 'bg-amber-600', 'bg-indigo-600', 'bg-pink-600']

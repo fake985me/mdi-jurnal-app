@@ -43,6 +43,8 @@ class Warehouse extends Model
         return $this->hasMany(CurrentStock::class);
     }
 
+    public function projectMaterialStocks() { return $this->hasMany(ProjectMaterialStock::class); }
+
     public function outgoingTransfers()
     {
         return $this->hasMany(StockTransfer::class, 'from_warehouse_id');

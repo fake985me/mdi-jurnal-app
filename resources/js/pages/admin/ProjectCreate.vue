@@ -84,8 +84,6 @@
               <div class="flex gap-3"><button type="button" @click="applyBoq" :disabled="!!boqPreview.errors.length" class="btn-primary disabled:opacity-40" data-testid="apply-project-boq">{{ t('projectBoq.apply') }}</button><button type="button" @click="boqSheets = []" class="btn-secondary">{{ t('common.cancel') }}</button></div>
             </div>
           </div>
-          <label class="block text-sm">{{ t('projectCreate.searchProduct') }}<input v-model="productSearch" @input="searchProducts" type="search" class="input mt-1" /></label>
-          <p v-if="productError" class="text-sm text-red-700">{{ productError }}</p>
           <datalist id="project-service-units">
             <option value="Jasa"></option>
             <option value="Lot"></option>
@@ -96,6 +94,8 @@
           </datalist>
           <div v-for="(item, index) in form.items" :key="item.key" class="rounded-xl border border-gray-200 p-4 space-y-3">
             <div class="flex justify-between gap-3"><strong class="text-sm">{{ t('projectCreate.item') }} {{ index + 1 }}</strong><button type="button" @click="form.items.splice(index, 1)" class="text-sm text-red-600">{{ t('projectCreate.remove') }}</button></div>
+            <label class="block text-sm">{{ t('projectCreate.searchProduct') }}<input v-model="item.productSearch" @input="searchProducts(item)" type="search" class="input mt-1" /></label>
+            <p v-if="item.productError" role="alert" class="text-sm text-red-700">{{ item.productError }}</p>
             <div class="flex flex-wrap gap-x-5 gap-y-2">
               <label class="flex gap-2 items-center text-sm"><input v-model="item.isService" type="checkbox" @change="toggleItemMode(item, 'service')" /> {{ t('projectService.choose') }}</label>
               <label class="flex gap-2 items-center text-sm"><input v-model="item.manual" type="checkbox" @change="toggleItemMode(item, 'manual')" /> {{ t('projectManual.choose') }}</label>
@@ -119,7 +119,7 @@
               <label class="block text-sm">{{ t('projectCreate.brand') }}<input v-model="item.new_product.brand" class="input mt-1" maxlength="100" /></label>
               <p class="sm:col-span-2 text-xs text-cyan-900">{{ t('projectCreate.zeroStock') }}</p>
             </div>
-            <label v-if="!item.manual && !item.isNew && (!item.isService || item.product_id)" class="block text-sm">{{ t('projectCreate.product') }}<select v-model="item.product_id" @change="selectProduct(item)" :required="!item.isService" class="input mt-1"><option value="">{{ t('projectCreate.selectProduct') }}</option><option v-for="product in productOptions" :key="product.id" :value="product.id">{{ product.title }}{{ product.sku ? ` — ${product.sku}` : '' }} ({{ t('projectCreate.stock') }}: {{ product.stock || 0 }})</option></select></label>
+            <label v-if="!item.manual && !item.isNew && (!item.isService || item.product_id)" class="block text-sm">{{ t('projectCreate.product') }}<select v-model="item.product_id" @change="selectProduct(item)" :required="!item.isService" class="input mt-1"><option value="">{{ t('projectCreate.selectProduct') }}</option><option v-for="product in productOptions(item)" :key="product.id" :value="product.id">{{ product.title }}{{ product.sku ? ` — ${product.sku}` : '' }} ({{ t('projectCreate.stock') }}: {{ product.stock || 0 }})</option></select></label>
             <div class="grid sm:grid-cols-4 gap-3">
               <label class="block text-sm">{{ t('projectCreate.quantity') }}<input v-model.number="item.quantity" type="number" required min="1" max="1000000" step="1" class="input mt-1" /></label>
               <label v-if="item.manual || item.product_id || item.isNew" class="block text-sm">{{ t('projectCreate.unitPrice') }}<input v-model.number="item.unit_price" type="number" required min="0" step="0.01" max="9999999999.99" class="input mt-1" /></label>
@@ -152,7 +152,7 @@
 </template>
 
 <script setup>
-import { computed, onMounted, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { useAuthStore } from '../../stores/auth';
@@ -162,9 +162,9 @@ import { uiLocale } from '../../utils/uiText';
 
 const { t } = useI18n(), router = useRouter(), auth = useAuthStore();
 const canManage = computed(() => ['superadmin', 'admin', 'sales', 'staff'].includes(auth.user?.role));
-const loading = ref(true), saving = ref(false), loadError = ref(''), error = ref(''), fieldErrors = ref([]), productError = ref('');
+const loading = ref(true), saving = ref(false), loadError = ref(''), error = ref(''), fieldErrors = ref([]);
 const customers = ref([]), salesPeople = ref([]), products = ref([]), selectedProducts = ref([]), taxRates = ref([]);
-const customerMode = ref('existing'), customerSearch = ref(''), productSearch = ref('');
+const customerMode = ref('existing'), customerSearch = ref('');
 const importing = ref(false), importError = ref(''), importSuccess = ref(''), boqFileName = ref('');
 const boqSheets = ref([]), boqSheetIndex = ref(0);
 const boqPreview = computed(() => boqSheets.value[boqSheetIndex.value] || null);
@@ -203,8 +203,9 @@ const grouped = new Map();
   form.value.items = [...existing, ...imported];
   importSuccess.value = t('projectBoq.success', { count: imported.length }); boqSheets.value = []; importError.value = '';
 }
-let itemKey = 0, productRequest = 0;
-const makeItem = () => ({key: ++itemKey, isNew: false, manual: false, isService: false, manual_item: {name: '', unit: 'pcs'}, service_item: {name: '', unit: 'Jasa'}, product_id: '', quantity: 1, unit_price: 0, service_unit_price: 0, new_product: {title: '', sku: '', category: '', brand: ''}});
+let itemKey = 0;
+const productSearchTimers = new Map();
+const makeItem = () => ({key: ++itemKey, productSearch: '', productResults: null, productError: '', productRequest: 0, isNew: false, manual: false, isService: false, manual_item: {name: '', unit: 'pcs'}, service_item: {name: '', unit: 'Jasa'}, product_id: '', quantity: 1, unit_price: 0, service_unit_price: 0, new_product: {title: '', sku: '', category: '', brand: ''}});
 const toggleItemMode = (item, mode) => {
   if (mode === 'service' && item.isService) item.isNew = false;
   if (mode === 'manual' && item.manual) { item.isNew = false; item.product_id = ''; }
@@ -217,7 +218,10 @@ const isMsa = computed(() => form.value.type === 'maintenance_service');
 const hasServiceItems = computed(() => form.value.items.some(item => item.isService));
 const matchingCustomers = computed(() => customers.value.filter(customer => customer.id === Number(form.value.customer_id) ||
   `${customer.name} ${customer.company || ''} ${customer.phone || ''} ${customer.email || ''}`.toLowerCase().includes(customerSearch.value.toLowerCase())));
-const productOptions = computed(() => [...new Map([...products.value, ...selectedProducts.value].map(product => [product.id, product])).values()]);
+const productOptions = item => [...new Map([
+  ...(item.productResults ?? products.value),
+  ...[...products.value, ...selectedProducts.value].filter(product => product.id === Number(item.product_id)),
+].map(product => [product.id, product])).values()];
 const goodsTotal = computed(() => form.value.items.reduce((sum, item) => sum + Number(item.quantity || 0) * (Number(item.unit_price || 0) + Number(item.isService ? item.service_unit_price || 0 : 0)), 0));
 const saleSubtotal = computed(() => isMsa.value ? Number(form.value.service_fee || 0) : goodsTotal.value);
 const selectedTax = computed(() => taxRates.value.find(tax => tax.code === form.value.tax_type) || null);
@@ -233,16 +237,22 @@ const fillCustomer = () => {
 watch(customerMode, () => { form.value.customer_id = ''; fillCustomer(); });
 const addItem = () => { if (form.value.items.length < 2000) form.value.items.push(makeItem()); };
 const selectProduct = item => {
-  const product = productOptions.value.find(row => row.id === Number(item.product_id));
+  const product = productOptions(item).find(row => row.id === Number(item.product_id));
   if (product) { item.unit_price = Number(product.price || 0); selectedProducts.value.push(product); }
 };
-const searchProducts = async () => {
-  const requestId = ++productRequest;
-  try {
-    const response = await api.get('/products', {params: {search: productSearch.value, per_page: 100}});
-    if (requestId === productRequest) { products.value = response.data.data; productError.value = ''; }
-  } catch { if (requestId === productRequest) productError.value = t('projectCreate.loadError'); }
+const searchProducts = item => {
+  clearTimeout(productSearchTimers.get(item.key));
+  const requestId = ++item.productRequest;
+  item.productError = '';
+  productSearchTimers.set(item.key, setTimeout(async () => {
+    productSearchTimers.delete(item.key);
+    try {
+      const response = await api.get('/products', {params: {search: item.productSearch, per_page: 100}});
+      if (requestId === item.productRequest) item.productResults = response.data.data;
+    } catch { if (requestId === item.productRequest) item.productError = t('projectCreate.loadError'); }
+  }, 300));
 };
+onBeforeUnmount(() => { productSearchTimers.forEach(timer => clearTimeout(timer)); });
 const loadOptions = async () => {
   loading.value = true; loadError.value = '';
   try {

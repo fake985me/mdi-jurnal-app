@@ -541,6 +541,7 @@
                 {{ wh.name }}
               </option>
             </select>
+            <p v-if="stockNotice" role="status" class="mt-2 text-xs text-indigo-700">{{ stockNotice }}</p>
           </div>
         </div>
 
@@ -605,6 +606,7 @@
                         product.title || product.name
                       }}
                       ({{ product.stock || 0 }})
+                      {{ product.otherWarehouseLabel ? `— ${product.otherWarehouseLabel}` : '' }}
                     </option>
                   </select>
                 </td>
@@ -923,6 +925,8 @@ const printShippingNote = async () => {
 
 // Data lists
 const products = ref([]);
+const saleStockRows = ref([]);
+const stockNotice = ref('');
 const salesPeople = ref([]);
 const warehouses = ref([]);
 const customerList = ref([]);
@@ -994,7 +998,14 @@ const deliveryForm = ref({ courier: "", tracking_number: "" });
 // Separate delivery form for the modal (when adding delivery to existing sale)
 const deliveryModalForm = ref({ courier: "", tracking_number: "", notes: "" });
 
-const filteredProducts = computed(() => products.value);
+const salesWarehouseId = computed(() => Number(form.value.warehouse_id || warehouses.value.find(warehouse => warehouse.is_default)?.id || 0));
+const warehouseQuantity = (productId, warehouseId) => saleStockRows.value.filter(row => Number(row.product_id || row.product?.id) === Number(productId) && Number(row.warehouse_id) === Number(warehouseId)).reduce((sum, row) => sum + Number(row.quantity || 0), 0);
+const filteredProducts = computed(() => products.value.map(product => {
+  const local = warehouseQuantity(product.id, salesWarehouseId.value);
+  const others = saleStockRows.value.filter(row => Number(row.product_id || row.product?.id) === Number(product.id) && Number(row.warehouse_id) !== salesWarehouseId.value && Number(row.quantity) > 0);
+  return { ...product, stock: local > 0 ? local : others.reduce((sum, row) => sum + Number(row.quantity), 0),
+    otherWarehouseLabel: local <= 0 ? others.map(row => `${row.warehouse?.name || row.warehouse_id}: ${row.quantity}`).join(', ') : '' };
+}));
 
 // Helpers
 const formatPrice = (price) =>
@@ -1146,6 +1157,25 @@ const updatePrice = (index) => {
   if (product) {
     form.value.items[index].unit_price = product.price;
     form.value.items[index].description = product.brand || "";
+    const needed = new Map();
+    for (const item of form.value.items) {
+      if (item.product_id) needed.set(Number(item.product_id), (needed.get(Number(item.product_id)) || 0) + Number(item.quantity || 0));
+    }
+    const canSupply = warehouseId => [...needed].every(([id, quantity]) => {
+      const reserved = isEditing.value && Number(viewingSale.value?.warehouse_id) === Number(warehouseId)
+        ? (viewingSale.value?.items || []).filter(item => Number(item.product_id) === id).reduce((sum, item) => sum + Number(item.quantity), 0) : 0;
+      return warehouseQuantity(id, warehouseId) + reserved >= quantity;
+    });
+    stockNotice.value = '';
+    if (!canSupply(salesWarehouseId.value)) {
+      const candidate = saleStockRows.value.find(row => Number(row.product_id || row.product?.id) === Number(product.id) && Number(row.quantity) > 0 && canSupply(row.warehouse_id));
+      if (candidate) {
+        form.value.warehouse_id = candidate.warehouse_id;
+        stockNotice.value = uiText('installation.salesAutoWarehouse', { warehouse: candidate.warehouse?.name || candidate.warehouse_id });
+      } else {
+        stockNotice.value = uiText('installation.salesWarehouseConflict');
+      }
+    }
   }
 };
 
@@ -1320,31 +1350,22 @@ const printPdf = async (saleId, invoiceNumber) => {
 };
 
 // Load data
+let productLoadId = 0;
 const loadProducts = async () => {
+  const requestId = ++productLoadId;
   try {
-    const whResponse = await api.get("/warehouses", {
-      params: { per_page: 200 },
-    });
-    const allWarehouses = whResponse.data.data || whResponse.data || [];
-    const defaultWarehouse = allWarehouses.find((w) => w.is_default);
-    if (defaultWarehouse) {
-      const response = await api.get("/stock", {
-        params: { warehouse_id: defaultWarehouse.id, per_page: 1000 },
-      });
-      const stocks = response.data.data || response.data || [];
-      products.value = stocks
-        .filter((s) => s.product)
-        .map((s) => ({ ...s.product, stock: s.quantity || 0 }));
-    } else {
-      const response = await api.get("/products", {
-        params: { per_page: 1000 },
-      });
-      products.value = response.data.data;
-    }
+    const response = await api.get('/stock', { params: { for_sale: true, per_page: 1000 } });
+    if (requestId !== productLoadId) return;
+    saleStockRows.value = response.data.data || response.data || [];
+    const indexed = new Map();
+    for (const row of saleStockRows.value) if (row.product) indexed.set(row.product.id, row.product);
+    products.value = [...indexed.values()];
   } catch (err) {
     console.error(err);
   }
 };
+
+watch(() => form.value.warehouse_id, () => { stockNotice.value = ''; }, { flush: 'sync' });
 
 const loadSale = async () => {
   if (!route.params.id) return;

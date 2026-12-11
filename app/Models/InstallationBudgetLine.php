@@ -11,4 +11,5 @@ class InstallationBudgetLine extends Model
     protected $casts = ['quantity' => 'decimal:3', 'material_cost' => 'decimal:2', 'service_cost' => 'decimal:2', 'material_price' => 'decimal:2', 'service_price' => 'decimal:2'];
 
     public function entries() { return $this->hasMany(InstallationEntry::class); }
+    public function adjustments() { return $this->hasMany(InstallationAdjustment::class); }
 }

@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Warehouse;
 use App\Models\WarehouseLocation;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Schema;
 
 class WarehouseController extends Controller
 {
@@ -18,6 +19,7 @@ class WarehouseController extends Controller
             ->with(['projectInvestment'])
             ->withCount(['locations', 'stocks'])
             ->withSum('stocks', 'quantity');
+        if (Schema::hasTable('project_material_stocks')) $query->withCount('projectMaterialStocks');
 
         if ($request->filled('search')) {
             $search = $request->search;
@@ -72,6 +74,7 @@ class WarehouseController extends Controller
      */
     public function show(Warehouse $warehouse)
     {
+        if (Schema::hasTable('project_material_stocks')) $warehouse->load(['projectMaterialStocks' => fn ($q) => $q->with('product.currentStocks')->where(fn ($q) => $q->where('quantity', '>', 0)->orWhereNotNull('product_id'))->orderBy('name')]);
         $warehouse->load([
             'projectInvestment.contract',
             'locations' => function ($q) {
@@ -119,7 +122,7 @@ class WarehouseController extends Controller
     public function destroy(Warehouse $warehouse)
     {
         // Check if warehouse has stock
-        if ($warehouse->stocks()->exists()) {
+        if ($warehouse->stocks()->exists() || (Schema::hasTable('project_material_stocks') && $warehouse->projectMaterialStocks()->exists())) {
             return response()->json([
                 'message' => 'Cannot delete warehouse with existing stock. Please transfer or remove stock first.'
             ], 422);

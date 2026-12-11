@@ -739,7 +739,8 @@ class DeliveryRequestsTest extends TestCase
             'lending_returns' => ['lending_id', 'return_date', 'quantity_returned', 'condition', 'notes'],
             'rma_shipments' => ['rma_id', 'product_id', 'quantity', 'status', 'shipment_code', 'recipient_name', 'recipient_address', 'recipient_phone', 'user_id', 'serial_numbers', 'product_numbers', 'damaged_serial_numbers', 'damage_notes', 'courier', 'tracking_number', 'shipped_date', 'delivered_date', 'notes', 'shipment_group_id'],
             'rmas' => ['sale_id', 'sale_item_id', 'warranty_id', 'rma_code', 'user_id', 'customer_name', 'customer_contact', 'reason', 'issue_date', 'received_date', 'condition', 'condition_level', 'notes', 'evidence_files', 'product_id', 'quantity', 'serial_number', 'returned_serial_number', 'replacement_requested', 'resolution', 'warranty_claim_flow', 'inspected_at', 'status', 'deleted_at'],
-            'warranties' => ['warranty_code', 'sale_id', 'product_id', 'user_id', 'serial_number', 'status', 'warranty_period_months', 'start_date', 'deleted_at', 'end_date', 'notes'],
+            'warranties' => ['warranty_code', 'sale_id', 'product_id', 'user_id', 'serial_number', 'status', 'warranty_period_months', 'start_date', 'deleted_at', 'end_date', 'notes', 'installation_entry_id'],
+            'installation_entries' => ['project_investment_id'],
             'delivery_items' => ['delivery_id', 'product_id', 'quantity', 'serial_number', 'product_number', 'mac_address', 'box_number', 'units_per_box'],
             'returned_items' => ['source_key', 'source_type', 'source_id', 'source_code', 'product_id', 'serial_number', 'quantity', 'available_quantity', 'condition', 'book_value', 'notes', 'inspected_by', 'inspected_at'],
             'project_investments' => ['project_code', 'project_name', 'client_name', 'warehouse_id', 'status', 'total_value', 'delivery_progress', 'installation_progress', 'expected_end_date', 'actual_end_date', 'approved_by', 'approved_at'],
@@ -749,7 +750,7 @@ class DeliveryRequestsTest extends TestCase
             'project_item_changes' => ['project_investment_id', 'project_investment_item_id', 'type', 'quantity', 'old_serial_numbers', 'new_serial_numbers', 'notes', 'user_id', 'details'],
             'msa_projects' => ['msa_code', 'project_investment_id', 'product_id', 'quantity', 'serial_numbers', 'replacement_serial_numbers', 'issue_type', 'issue_description', 'status', 'reported_date', 'resolved_date', 'resolution', 'condition', 'user_id'],
             'users' => ['name', 'email'],
-            'stock_transfers' => ['product_id', 'quantity', 'status', 'transfer_code', 'from_warehouse_id', 'to_warehouse_id', 'project_investment_item_id', 'returned_item_id', 'project_action', 'serial_numbers', 'notes', 'transferred_by', 'received_by', 'transferred_at', 'received_at'],
+            'stock_transfers' => ['product_id', 'quantity', 'status', 'transfer_code', 'from_warehouse_id', 'to_warehouse_id', 'project_investment_item_id', 'returned_item_id', 'project_action', 'serial_numbers', 'product_numbers', 'serial_packing', 'notes', 'transferred_by', 'received_by', 'transferred_at', 'received_at'],
             'warehouses' => ['name', 'is_default'],
             'stock_transactions' => ['product_id', 'quantity', 'transaction_type', 'reference_type', 'reference_id', 'notes', 'user_id'],
         ] as $table => $columns) {
@@ -1171,7 +1172,7 @@ class DeliveryRequestsTest extends TestCase
         DB::table('warranties')->insert(['id' => 1, 'sale_id' => 1, 'product_id' => 1, 'serial_number' => 'SN-1', 'warranty_period_months' => 12, 'end_date' => '2027-01-01']);
         DB::table('delivery_fulfillments')->insert(['request_key' => 'sale-1', 'tracking_number' => 'TRACK-FALLBACK']);
         $controller = new \App\Http\Controllers\Api\WarrantyController;
-        $this->assertSame('2027-02-01', $controller->show(1)->getData(true)['coverage_end_date']);
+        $this->assertSame('2027-01-01', $controller->show(1)->getData(true)['coverage_end_date']);
         $this->assertSame('TRACK-FALLBACK', $controller->show(1)->getData(true)['tracking_number']);
         DB::table('deliveries')->insert(['sale_id' => 1, 'tracking_number' => 'TRACK-DELIVERY']);
         $this->assertSame('TRACK-DELIVERY', $controller->show(1)->getData(true)['tracking_number']);
@@ -1437,6 +1438,45 @@ class DeliveryRequestsTest extends TestCase
         $this->assertSame(['MAN-1', 'MAN-2'], $transfer->fresh()->serial_numbers);
         $this->actingAs(new \App\Models\User(['email' => 'fixture@example.test', 'role' => 'viewer']), 'sanctum');
         $this->postJson($url, ['serial_numbers' => ['NEW-1', 'NEW-2']])->assertForbidden();
+    }
+
+    public function test_maintenance_client_request_supports_serials_for_partial_shipments_without_reusing_units(): void
+    {
+        $this->seedProjectShipment();
+        $this->actingAs(new \App\Models\User(['email' => 'fixture@example.test', 'role' => 'staff']), 'sanctum');
+        $item = \App\Models\ProjectInvestmentItem::create(['project_investment_id' => 1, 'product_id' => 1, 'quantity' => 3]);
+        $a = \App\Models\StockTransfer::create(['project_investment_item_id' => $item->id, 'project_action' => 'client_request',
+            'product_id' => 1, 'quantity' => 1, 'from_warehouse_id' => 1, 'to_warehouse_id' => 2, 'status' => 'pending']);
+        $b = \App\Models\StockTransfer::create(['project_investment_item_id' => $item->id, 'project_action' => 'client_request',
+            'product_id' => 1, 'quantity' => 2, 'from_warehouse_id' => 1, 'to_warehouse_id' => 2, 'status' => 'pending']);
+        $this->postJson('/api/stock-transfers/'.$a->id.'/serials', ['serial_numbers' => ['MSA-001']])->assertOk();
+        $this->postJson('/api/stock-transfers/'.$b->id.'/serials', ['serial_numbers' => ['msa-001', 'MSA-002']])->assertUnprocessable();
+        $this->postJson('/api/stock-transfers/'.$b->id.'/serials', ['serial_numbers' => ['MSA-002', 'MSA-003']])->assertOk();
+        $this->assertSame(['MSA-001', 'MSA-002', 'MSA-003'], $item->fresh()->serial_numbers);
+        $this->assertSame(['MSA-002', 'MSA-003'], array_column(app(\App\Services\DeliveryNoteService::class)->data('transfer-'.$b->id)['items'], 'serial'));
+        $this->assertSame(0, DB::table('stock_transactions')->count());
+        $this->assertEquals(10, DB::table('products')->value('stock'));
+    }
+
+    public function test_project_transfer_uses_sales_excel_workflow_and_keeps_serials_packing_and_stock_separate(): void
+    {
+        $this->seedProjectShipment();
+        DB::table('products')->where('id', 1)->update(['sku' => 'RTR-TEST']);
+        $transfer = $this->requestProjectGoods();
+        $transfer->update(['serial_numbers' => []]);
+        $transfer->projectItem->update(['serial_numbers' => []]);
+        $this->actingAs(new \App\Models\User(['email' => 'fixture@example.test', 'role' => 'staff']), 'sanctum');
+        $path = '/api/stock-transfers/'.$transfer->id;
+        $this->get($path.'/serial-template?box_sizes[1]=1')->assertOk();
+        $csv = "sku,product_name,box_number,units_per_box,no,serial_number,product_number\nRTR-TEST,Router,1,1,1,00001,000-PN\nRTR-TEST,Router,2,1,1,00002,\n";
+        $this->post($path.'/import-serials', ['file' => \Illuminate\Http\UploadedFile::fake()->createWithContent('serials.csv', $csv)], ['Accept' => 'application/json'])
+            ->assertOk()->assertJsonPath('delivery.serial_numbers', ['00001', '00002'])->assertJsonPath('delivery.product_numbers', ['000-PN', null]);
+        $note = app(\App\Services\DeliveryNoteService::class)->data('transfer-'.$transfer->id);
+        $this->assertSame('000-PN', $note['items'][0]['product_number']);
+        $this->assertSame(2, $note['items'][1]['box_number']);
+        $this->assertSame(['00001', '00002'], $transfer->projectItem->fresh()->serial_numbers);
+        $this->assertEquals(10, DB::table('products')->value('stock'));
+        $this->assertSame(0, DB::table('stock_transactions')->count());
     }
 
     public function test_regular_warehouse_transfer_supports_serial_entry_without_a_project(): void

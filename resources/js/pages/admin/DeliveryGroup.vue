@@ -75,7 +75,7 @@ const separate = async () => {
 };
 const printNote = async () => { printing.value = true; try {await printDeliveryNote(`shipment-${group.value.id}`);} catch(err) {error.value = err.message;} finally {printing.value = false;} };
 const serialRoute = member => member.id.startsWith('rmagroup-') ? {name: 'RMAGroupSerialNumbers', params: {id: member.id.slice(9)}}
-  : member.delivery_id || /^(transfer|rma|lending)-/.test(member.id) ? {name: 'DeliverySerialNumbers', params: {id: member.delivery_id || member.id}} : null;
+  : member.delivery_id || /^(installation|transfer|rma|lending)-/.test(member.id) ? {name: 'DeliverySerialNumbers', params: {id: member.delivery_id || member.id}} : null;
 const download = async (key, file) => {
   try {const response = await api.get(`/delivery-requests/${key}/attachments/${file.id}`, {responseType: 'blob'}); const url = URL.createObjectURL(response.data); const link = document.createElement('a'); link.href = url; link.download = file.original_name; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);}
   catch (err) {error.value = message(err);}

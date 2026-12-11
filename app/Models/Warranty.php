@@ -12,6 +12,7 @@ class Warranty extends Model
     use HasFactory, SoftDeletes;
 
     protected $fillable = [
+        'installation_entry_id',
         'warranty_code',
         'serial_number',
         'product_id',
@@ -38,6 +39,8 @@ class Warranty extends Model
         return $this->belongsTo(Product::class);
     }
 
+    public function installationEntry() { return $this->belongsTo(InstallationEntry::class); }
+
     /**
      * Get the sale
      */
@@ -56,13 +59,16 @@ class Warranty extends Model
 
     public function isActiveOn(Carbon|string|null $purchaseDate = null): bool
     {
-        if ($this->status === 'void') {
+        if (in_array($this->status, ['pending', 'expired', 'void'], true)) {
             return false;
         }
 
         $months = $this->warranty_period_months
             ?? $this->product?->warranty_period_months;
-        $startDate = $purchaseDate ?? $this->start_date;
+        $startDate = $this->start_date ?? $purchaseDate;
+        if ($startDate && Carbon::parse($startDate)->toDateString() > today()->toDateString()) {
+            return false;
+        }
 
         if ($months !== null && $startDate) {
             $coverageEndDate = $this->coverageEndDate($purchaseDate);
@@ -75,9 +81,11 @@ class Warranty extends Model
 
     public function coverageEndDate(Carbon|string|null $purchaseDate = null): ?Carbon
     {
+        if ($this->status === 'pending') return null;
+        if ($this->end_date) return $this->end_date;
         $months = $this->warranty_period_months
             ?? $this->product?->warranty_period_months;
-        $startDate = $purchaseDate ?? $this->start_date;
+        $startDate = $this->start_date ?? $purchaseDate;
 
         if ($months === null || !$startDate || (int) $months <= 0) {
             return $this->end_date;

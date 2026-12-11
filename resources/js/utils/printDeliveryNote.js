@@ -6,6 +6,7 @@ import DeliveryNote from '../components/print/DeliveryNote.vue';
 import { uiText } from './uiText';
 import { printVueDocument } from './printDocument';
 import { deliveryNotePrintStyles } from './deliveryNotePrintStyles';
+import { paginateDeliveryNote } from './paginateDeliveryNote';
 
 export async function printDeliveryNote(key) {
   const printWindow = window.open('', '_blank');
@@ -31,14 +32,13 @@ export async function printDeliveryNote(key) {
     }));
     app.mount(host);
     await nextTick();
+    await paginateDeliveryNote(host.firstElementChild);
     await printVueDocument(host.firstElementChild, {
       printWindow,
       title: `${uiText('deliveryNote.title')} ${response.data.number}`,
       buttonLabel: uiText('deliveryNote.print'),
-      margin: null,
+      margin: '14mm',
       printStyles: deliveryNotePrintStyles,
-      repeatingHeader: '.letterhead',
-      fixedFooter: '.company-footer',
     });
   } catch (error) {
     if (!printWindow.closed) printWindow.close();
