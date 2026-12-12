@@ -69,6 +69,7 @@ const segmentLabels = computed(() => ({
   transactions: t('nav.accountingTransactions'),
   'bank-accounts': t('nav.bankAccounts'),
   'tax-rates': t('nav.taxRates'),
+  payroll: t('nav.payroll') !== 'nav.payroll' ? t('nav.payroll') : 'Penggajian & Absensi',
   cms: t('nav.cms'),
   'website-content': t('nav.websiteContent'),
   settings: t('nav.siteSettings'),

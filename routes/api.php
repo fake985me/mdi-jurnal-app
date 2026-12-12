@@ -65,6 +65,27 @@ Route::middleware(['auth:sanctum', \App\Http\Middleware\AuthorizeInternalApi::cl
         Route::delete('/calendar/events/{event}', [App\Http\Controllers\Api\WorkspaceAppController::class, 'destroyCalendarEvent']);
     });
 
+    // Payroll & Attendance System (Format Absen.xlsx + Indonesian Labor Law)
+    Route::prefix('employees')->group(function () {
+        Route::post('/quick-register/{run}', [App\Http\Controllers\Api\EmployeeController::class, 'quickRegisterFromRun']);
+    });
+    Route::apiResource('employees', App\Http\Controllers\Api\EmployeeController::class);
+
+    Route::prefix('payroll')->group(function () {
+        Route::get('/settings', [App\Http\Controllers\Api\PayrollController::class, 'settings']);
+        Route::put('/settings', [App\Http\Controllers\Api\PayrollController::class, 'updateSettings']);
+        Route::get('/runs', [App\Http\Controllers\Api\PayrollController::class, 'index']);
+        Route::post('/runs', [App\Http\Controllers\Api\PayrollController::class, 'storeRun']);
+        Route::get('/runs/{run}', [App\Http\Controllers\Api\PayrollController::class, 'showRun']);
+        Route::post('/runs/{run}/import-attendance', [App\Http\Controllers\Api\PayrollController::class, 'importAttendance']);
+        Route::post('/runs/{run}/recalculate', [App\Http\Controllers\Api\PayrollController::class, 'recalculateRun']);
+        Route::post('/runs/{run}/finalize', [App\Http\Controllers\Api\PayrollController::class, 'finalizeRun']);
+        Route::post('/runs/{run}/reopen', [App\Http\Controllers\Api\PayrollController::class, 'reopenRun']);
+        Route::post('/runs/{run}/pay', [App\Http\Controllers\Api\PayrollController::class, 'payRun']);
+        Route::delete('/runs/{run}', [App\Http\Controllers\Api\PayrollController::class, 'destroyRun']);
+        Route::put('/items/{item}', [App\Http\Controllers\Api\PayrollController::class, 'updateItem']);
+    });
+
     // Categories
     Route::apiResource('categories', App\Http\Controllers\Api\CategoryController::class);
 

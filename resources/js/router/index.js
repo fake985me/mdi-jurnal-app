@@ -304,6 +304,11 @@ const routes = [
                 name: "TaxRates",
                 component: () => import("../pages/admin/TaxRates.vue"),
             },
+            {
+                path: "payroll",
+                name: "Payroll",
+                component: () => import("../pages/admin/Payroll.vue"),
+            },
             // CMS Content Management
             {
                 // Halaman Website Content — unified CMS page (Pages + Products + Carousel + Contact)

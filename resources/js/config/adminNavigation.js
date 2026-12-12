@@ -67,6 +67,14 @@ export function buildAdminNavigation(t) {
           keywords: 'kanban board task tugas proyek todo progress',
         },
         {
+          name: safeT('nav.payroll', 'Penggajian & Absensi'),
+          to: '/dashboard/payroll',
+          icon: BanknotesIcon,
+          badge: 'HR',
+          roles: ['admin', 'staff'],
+          keywords: 'payroll gaji penggajian absen format absen lembur bpjs pph21 slip karyawan',
+        },
+        {
           name: safeT('nav.home', 'Website Publik'),
           to: '/',
           exact: true,
